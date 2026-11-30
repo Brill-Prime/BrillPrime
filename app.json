@@ -7,11 +7,19 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": ["expo-router"],
-    "experiments": {
-      "typedRoutes": true
+    "ios": {
+      "bundleIdentifier": "com.brillprime.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.brillprime.app",
+      "versionCode": 1
     },
     "web": {
       "bundler": "metro"
+    },
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
