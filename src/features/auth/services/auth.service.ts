@@ -82,7 +82,7 @@ export async function requestRole(role: BrillPrimeRole) {
   const user = requireAuth().currentUser;
   if (!user) throw new Error('You must be signed in to request an app role.');
 
-  await assertSupabaseClaim(user);
+  await syncOwnProfile(user);
   const client = requireSupabase();
   const { error } = await client.from('role_requests').insert({
     firebase_uid: user.uid,
