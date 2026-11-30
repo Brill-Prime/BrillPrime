@@ -42,7 +42,7 @@ export default function OnboardingScreen() {
   const isTablet = width >= 768;
   const isSmallScreen = width < 350;
   const isLast = activeIndex === SLIDES.length - 1;
-  const current = SLIDES[activeIndex];
+  const current = SLIDES[activeIndex] ?? SLIDES[0];
 
   useEffect(() => {
     fade.setValue(0);
