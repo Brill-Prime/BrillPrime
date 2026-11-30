@@ -5,10 +5,8 @@
     "scheme": "brillprime",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
-    "plugins": [
-      "expo-router"
-    ],
+    "userInterfaceStyle": "light",
+    "plugins": ["expo-router"],
     "ios": {
       "bundleIdentifier": "com.brillprime.app",
       "supportsTablet": true,
@@ -40,7 +38,7 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/38226704-9062-4030-a3e2-3f6ec979cd3e"
+      "url": "https://u.expo.dev/38226704-9062-4030-a3e-3f6ec979cd3e"
     }
   }
 }
