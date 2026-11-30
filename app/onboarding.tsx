@@ -1,20 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 
 const SLIDES = [
-  { kicker: 'THE TERRACE, ONLINE', title: 'Football is better\nwith banter.', description: 'A home for fans to joke, react, post memes and rep their club—without taking it personal.', mark: '⚽' },
-  { kicker: 'REP YOUR BADGE', title: 'Your club.\nYour people.', description: 'Pick your team, find fellow supporters and bring your club pride into every conversation.', mark: '🏟️' },
-  { kicker: 'LET THE SCOREBOARD TALK', title: 'Banter. Points.\nBragging rights.', description: 'Join matchday challenges, share football memes and climb the community leaderboard.', mark: '🏆' },
+  { kicker: 'THE TERRACE, ONLINE', title: 'Football is better\\nwith banter.', description: 'A home for fans to joke, react, post memes and rep their club—without taking it personal.', mark: '⚽' },
+  { kicker: 'REP YOUR BADGE', title: 'Your club.\\nYour people.', description: 'Pick your team, find fellow supporters and bring your club pride into every conversation.', mark: '🏟️' },
+  { kicker: 'LET THE SCOREBOARD TALK', title: 'Banter. Points.\\nBragging rights.', description: 'Join matchday challenges, share football memes and climb the community leaderboard.', mark: '🏆' },
 ];
 const BG = '#101828', YELLOW = '#F4C430', MUTED = '#AAB4C5';
 
 export default function OnboardingScreen() {
   const [index, setIndex] = useState(0);
   const { width } = useWindowDimensions();
-  const fade = useRef(new Animated.Value(1)).current;
+  const [fade] = useState(() => new Animated.Value(1));
   const router = useRouter();
   const slide = SLIDES[index]!;
   useEffect(() => {
