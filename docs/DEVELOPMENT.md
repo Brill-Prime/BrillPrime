@@ -50,3 +50,7 @@ The Firebase Project ID still needs to be confirmed and registered in the new Su
 
 ## CI
 GitHub Actions runs TypeScript, ESLint, and Expo Doctor on pushes and pull requests to `main` and `preview`.
+
+
+## Android and iOS
+See [MOBILE_BUILDS.md](./MOBILE_BUILDS.md) for application identifiers, EAS build profiles, native Firebase requirements and first-time build commands.
