@@ -31,7 +31,8 @@ function requireSupabase() {
  * Firebase Admin provisioning has added the claim to the account.
  */
 async function assertSupabaseClaim(user: User) {
-  const tokenResult = await user.getIdTokenResult();
+  // Refresh so newly assigned custom claims are reflected in the JWT.
+  const tokenResult = await user.getIdTokenResult(true);
   if (tokenResult.claims.role !== 'authenticated') {
     throw new Error(
       'Your account has been created, but secure data access is not enabled yet. Please try again after account provisioning.',
