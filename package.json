@@ -43,5 +43,12 @@
     "firebase-admin": "^13.6.0",
     "@types/node": "^22.13.0",
     "tsx": "^4.19.2"
+  },
+  "expo": {
+    "doctor": {
+      "appConfigFieldsNotSyncedCheck": {
+        "enabled": false
+      }
+    }
   }
 }
