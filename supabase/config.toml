@@ -5,3 +5,7 @@ enabled = true
 
 [db]
 major_version = 17
+
+[auth.third_party.firebase]
+enabled = true
+project_id = "brillprimefirebase"
