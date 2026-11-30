@@ -7,18 +7,42 @@ if (!serviceAccountJson) {
   throw new Error('FIREBASE_SERVICE_ACCOUNT is required');
 }
 
-const serviceAccount = JSON.parse(serviceAccountJson) as {
-  project_id?: string;
-  client_email?: string;
-  private_key?: string;
-};
+const parsedServiceAccount: unknown = JSON.parse(serviceAccountJson);
+if (
+  typeof parsedServiceAccount !== 'object' ||
+  parsedServiceAccount === null
+) {
+  throw new Error('FIREBASE_SERVICE_ACCOUNT must contain a JSON object.');
+}
 
-if (serviceAccount.project_id !== 'brillprimefirebase') {
+const serviceAccount = parsedServiceAccount as Record<string, unknown>;
+const projectId = serviceAccount.project_id;
+const clientEmail = serviceAccount.client_email;
+const privateKey = serviceAccount.private_key;
+
+if (projectId !== 'brillprimefirebase') {
   throw new Error('The service account must belong to Firebase project brillprimefirebase.');
 }
 
+if (
+  typeof clientEmail !== 'string' ||
+  typeof privateKey !== 'string' ||
+  !clientEmail ||
+  !privateKey
+) {
+  throw new Error(
+    'FIREBASE_SERVICE_ACCOUNT must include valid client_email and private_key fields.',
+  );
+}
+
 if (!getApps().length) {
-  initializeApp({ credential: cert(serviceAccount) });
+  initializeApp({
+    credential: cert({
+      projectId: 'brillprimefirebase',
+      clientEmail,
+      privateKey: privateKey.replace(/\\n/g, '\n'),
+    }),
+  });
 }
 
 async function main() {
