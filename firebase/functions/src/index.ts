@@ -4,11 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 
 initializeApp();
 
-/**
- * Firebase is the identity provider for BrillPrime.
- * Supabase expects every Firebase ID token to carry role=authenticated.
- * This is a platform access claim, not a BrillPrime business role.
- */
+/** Assign the platform access claim required by Supabase's Firebase integration. */
 export const assignSupabaseAuthenticatedClaim = functions.auth.user().onCreate(async (user) => {
   await getAuth().setCustomUserClaims(user.uid, {
     ...(user.customClaims ?? {}),
