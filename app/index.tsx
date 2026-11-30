@@ -1,14 +1,7 @@
 import { useEffect, useRef } from 'react';
-import {
-  Animated,
-  Easing,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 const NAVY = '#0b1a51';
 const BLUE = '#4682b4';
@@ -36,9 +29,7 @@ export default function SplashScreen() {
     ]);
 
     entrance.start();
-    const timer = setTimeout(() => {
-      router.replace('/onboarding');
-    }, 5000);
+    const timer = setTimeout(() => router.replace('/onboarding'), 5000);
 
     return () => {
       clearTimeout(timer);
@@ -60,9 +51,7 @@ export default function SplashScreen() {
         <Text style={styles.tagline}>Everyday, made easier.</Text>
       </Animated.View>
       <View style={styles.footer}>
-        <View style={styles.loadingTrack}>
-          <View style={styles.loadingFill} />
-        </View>
+        <View style={styles.loadingTrack}><View style={styles.loadingFill} /></View>
         <Text style={styles.footerText}>A better way to get things moving</Text>
       </View>
     </View>
