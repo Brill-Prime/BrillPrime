@@ -1,6 +1,6 @@
+import * as functions from 'firebase-functions/v1';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { onUserCreated } from 'firebase-functions/v2/identity';
 
 initializeApp();
 
@@ -9,10 +9,7 @@ initializeApp();
  * Supabase expects every Firebase ID token to carry role=authenticated.
  * This is a platform access claim, not a BrillPrime business role.
  */
-export const assignSupabaseAuthenticatedClaim = onUserCreated(async (event) => {
-  const user = event.data;
-  if (!user) return;
-
+export const assignSupabaseAuthenticatedClaim = functions.auth.user().onCreate(async (user) => {
   await getAuth().setCustomUserClaims(user.uid, {
     ...(user.customClaims ?? {}),
     role: 'authenticated',
