@@ -1,24 +1,23 @@
-# Roadmap
+# Touchline Trolls Roadmap
 
-## Foundation (current)
-- Repository standards and documentation
-- Expo scaffold and reproducible development setup
-- CI checks and build workflow
-- Database migration/RLS foundation
-- Baseline builds and verification
+## Conversion & foundation (current)
+- Rebrand the repository and application configuration.
+- Rewrite product and engineering documentation.
+- Preserve existing Expo, TypeScript, CI, Firebase and Supabase foundation.
+- Review dependencies, app identifiers, environment and migration history.
 
-## Product milestones (planning)
-1. Splash and onboarding
-2. Authentication and role selection
-3. Consumer account and app foundation
-4. Merchant discovery and marketplace
-5. Cart and checkout
-6. Merchant order operations
-7. Driver workflow
-8. Delivery tracking
-9. Payments and settlement
-10. Fuel delivery and toll services
-11. Admin/support operations
-12. Release readiness
+## Product milestones
+1. Splash, onboarding and visual design system.
+2. Authentication, profiles and club allegiance.
+3. Home feed shell and navigation.
+4. Meme posting and media storage.
+5. Reactions, comments and reporting.
+6. Points ledger and anti-abuse controls.
+7. Club communities and daily club rankings.
+8. Meme of the Day and competition periods.
+9. Matchday features and football data integration.
+10. Moderation tools, notifications and admin workflows.
+11. Performance, security and accessibility review.
+12. Beta testing and release readiness.
 
-Milestones will be scoped, reviewed and validated before implementation.
+Milestones will be scoped, reviewed and validated before implementation. Avoid implementing live match features before choosing and evaluating a football-data provider.

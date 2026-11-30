@@ -1,46 +1,38 @@
-# BrillPrime Architecture
+# Touchline Trolls Architecture
+
+## Product
+Touchline Trolls is a cross-platform football banter community. Supporters choose a club, publish football memes, react and participate in competitions. Competition mechanics must not incentivize harassment, spam or coordinated abuse.
 
 ## Foundation
-BrillPrime is a cross-platform application built with Expo, React Native and TypeScript. The repository is the source of truth for application code and database migrations.
+Expo, React Native, Expo Router and TypeScript are the mobile-first foundation. Firebase Authentication remains the identity provider. Supabase provides PostgreSQL, Storage, Realtime and trusted backend operations as configured and reviewed.
 
 ## Identity and backend responsibilities
-- **Firebase Authentication:** the single identity provider for registration, sign-in, password reset and session management.
-- **Supabase PostgreSQL:** application records, relationships, permissions and transactional business data.
-- **Supabase Storage:** product media and business/KYC documents, protected by Storage policies.
-- **Supabase Realtime:** authorized live order and delivery updates.
-- **Supabase Edge Functions:** trusted server-side operations and integrations.
-- **Firebase Cloud Messaging:** push notifications (introduced in a later infrastructure stage).
-- **Firebase App Check:** additional app-integrity protection (introduced after the basic auth flow is verified).
-
-Firebase UID is the canonical user identifier in application tables and is stored as **text**. Firebase ID tokens are passed to the Supabase client through its `accessToken` callback. The application must not create a second Supabase Auth identity or use Supabase Auth sign-in methods.
-
-Firebase users must receive the custom JWT claim `role: "authenticated"` from trusted Firebase Admin code. Never let the mobile client set this claim. Supabase RLS identifies the user with `auth.jwt()->>'sub'`; do not use `auth.uid()` for Firebase UIDs because Firebase subjects are not UUIDs.
-
-Business roles (consumer, merchant, driver, admin) are application permissions, not Firebase Auth identities. A person may hold multiple roles. Role requests can be submitted by the signed-in user, but role grants and approvals are written only by trusted backend code. Admin must never be self-assigned.
+- Firebase Authentication: registration, sign-in, password reset and sessions.
+- Supabase PostgreSQL: application data, relationships, authorization and transactional records.
+- Supabase Storage: user avatars and post media under reviewed storage policies.
+- Supabase Realtime: authorized live feed/competition updates where appropriate.
+- Supabase Edge Functions or trusted services: privileged operations, moderation/point rules and external integrations.
+- Firebase UID is the canonical user identifier and is stored as text in application tables.
+- Firebase ID tokens are supplied to the Supabase client through its access-token integration.
+- RLS uses `auth.jwt()->>'sub'` for Firebase subjects; do not assume `auth.uid()` is the Firebase UID.
+- Custom JWT claims and privileges must be assigned only by trusted server-side code.
 
 ## Application boundaries
-- **Routes (app/):** Expo Router route files and layouts only. Keep screens thin.
-- **Components (src/components/):** reusable UI not tied to a single feature.
-- **Features (src/features/):** feature-owned UI, hooks, types and logic grouped by domain.
-- **Services (src/services/):** orchestration between features and external services.
-- **Data clients (src/lib/):** infrastructure clients and configuration.
-- **Store (src/store/):** shared client state only when needed.
-- **Hooks (src/hooks/):** reusable hooks not owned by a feature.
-- **Types (src/types/):** shared TypeScript contracts.
-- **Constants (src/constants/):** stable app-wide values.
-- **Utilities (src/utils/):** pure helper functions.
-- **Database (supabase/):** migrations, config and generated database types.
+- Routes (`app/`): Expo Router files and layouts only; screens remain thin.
+- Components (`src/components/`): reusable presentation.
+- Features (`src/features/`): feature-owned UI, hooks, types and logic.
+- Services (`src/services/`): orchestration and external integrations.
+- Data clients (`src/lib/`): infrastructure clients and configuration.
+- Store (`src/store/`): shared client state only as needed.
+- Hooks (`src/hooks/`): reusable cross-feature hooks.
+- Types/constants/utils: shared contracts, stable values and pure utilities.
+- Database (`supabase/`): config, migrations and generated types.
 
-## Commerce and order model
-A checkout may contain items from multiple merchants. Persist it as one checkout group with separate merchant-level orders, so each merchant can confirm and fulfil only its own order while the consumer sees one checkout experience. This model will be designed in the commerce schema stage.
+## Proposed domains
+Profiles and club affiliations; posts and media; reactions and comments; competition periods; auditable points ledger; club score aggregates; match fixtures/events; notifications; reports and moderation actions.
 
 ## Backend boundary
-The app may use the Supabase client for safe client-side operations protected by authentication and Row Level Security. Privileged operations, secrets and sensitive business rules must not live in the client.
+Use client operations only where protected by authentication and RLS. Point awards, anti-abuse enforcement, moderation actions and other privileged operations must be server-side. The client must not be trusted to calculate or grant competition scores.
 
 ## Quality expectations
-- Strict TypeScript.
-- Small, focused modules.
-- Keep UI and business rules separated.
-- Every exposed database table must have RLS and reviewed policies.
-- Use migrations as the source of schema change history.
-- Do not commit secrets or local environment files.
+Strict TypeScript, focused modules, versioned migrations, reviewed RLS policies, tested authorization, documented decisions, no secrets in source control.

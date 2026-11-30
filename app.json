@@ -1,22 +1,24 @@
 {
   "expo": {
-    "name": "BrillPrime",
-    "slug": "brillprime",
-    "scheme": "brillprime",
+    "name": "Touchline Trolls",
+    "slug": "touchline-trolls",
+    "scheme": "touchlinetrolls",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router"
+    ],
     "ios": {
-      "bundleIdentifier": "com.brillprime.app",
+      "bundleIdentifier": "com.touchlinetrolls.app",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.brillprime.app",
-      "versionCode": 2
+      "package": "com.touchlinetrolls.app",
+      "versionCode": 1
     },
     "web": {
       "bundler": "metro"

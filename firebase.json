@@ -2,8 +2,10 @@
   "functions": [
     {
       "source": "firebase/functions",
-      "codebase": "brillprime",
-      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
+      "codebase": "touchline-trolls",
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ]
     }
   ]
 }
