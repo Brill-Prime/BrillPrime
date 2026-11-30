@@ -1,0 +1,11 @@
+project_id = "brillprime"
+
+[api]
+enabled = true
+
+[db]
+major_version = 17
+
+[auth.third_party.firebase]
+enabled = false
+project_id = ""
