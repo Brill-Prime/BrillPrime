@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "BrillPrime",
+    "slug": "brillprime-app",
+    "version": "1.0.0",
+    "scheme": "brillprime",
+    "orientation": "portrait",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "icon": "./assets/icon.png",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "./assets/icon.png",
+            "backgroundColor": "#FFFFFF"
+          }
+        }
+      ]
+    ],
+    "ios": {
+      "bundleIdentifier": "com.example.brillprime",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.example.brillprime",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "predictiveBackGestureEnabled": false
+    }
+  }
+}
