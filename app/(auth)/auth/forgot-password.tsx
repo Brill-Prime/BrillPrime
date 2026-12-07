@@ -3,10 +3,10 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, Image, KeyboardAvo
 import { useLocalSearchParams, useRouter } from "expo-router";
 import Ionicons from "../../../components/SafeIonicons";
 import AlertModal from "../../../components/AlertModal";
-import { supabase } from "../../../lib/supabase";
-import { MAX_AUTH_EMAIL_LENGTH, normalizeEmail, validateEmail } from "../../../lib/authValidation";
-import { isUserRole } from "../../../lib/routeGuard";
-import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+import { authService, isAuthConfigured } from "../../../features/auth/authService";
+import { MAX_AUTH_EMAIL_LENGTH, normalizeEmail, validateEmail } from "../../../features/auth/authValidation";
+import { isUserRole } from "../../../features/auth/routeGuard";
+import { logAuthError, mapAuthError } from "../../../features/auth/authErrors";
 
 export default function ForgotPassword() {
   const router = useRouter();
@@ -33,7 +33,7 @@ export default function ForgotPassword() {
       return;
     }
 
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       setErrorMessage('Supabase is not configured. Please try again later.');
       setShowErrorModal(true);
       return;
@@ -42,7 +42,7 @@ export default function ForgotPassword() {
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(normalizeEmail(email));
+      const { error } = await authService.resetPasswordForEmail(normalizeEmail(email));
       if (error) {
         const failure = mapAuthError(error);
         setErrorMessage(failure.message);

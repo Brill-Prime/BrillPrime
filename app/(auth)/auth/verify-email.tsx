@@ -2,11 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase } from '../../../lib/supabase';
-import { useAuthStatus } from '../../../lib/authStatus';
-import { isUserRole, type UserRole } from '../../../lib/routeGuard';
-import { logAuthError, mapAuthError } from '../../../lib/authErrors';
-import { normalizeEmail } from '../../../lib/authValidation';
+import { authService, isAuthConfigured } from '../../../features/auth/authService';
+import { useAuthStatus } from '../../../features/auth/authStatus';
+import { isUserRole, type UserRole } from '../../../features/auth/routeGuard';
+import { logAuthError, mapAuthError } from '../../../features/auth/authErrors';
+import { normalizeEmail } from '../../../features/auth/authValidation';
 import { useAlert } from '../../../components/AlertProvider';
 
 export default function VerifyEmailScreen() {
@@ -35,14 +35,14 @@ export default function VerifyEmailScreen() {
   }, [router, session]);
 
   const finishVerification = async () => {
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       Alert.alert('Verification failed', 'Supabase is not configured. Please try again later.');
       return;
     }
 
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.auth.getSession();
+      const { data, error } = await authService.getSession();
       if (error || !data.session) {
         Alert.alert(
           'Not verified yet',
@@ -54,11 +54,8 @@ export default function VerifyEmailScreen() {
       }
 
       await refreshAuthState();
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', data.session.user.id)
-        .single();
+      const { data: profile, error: profileError } =
+        await authService.getProfileRole(data.session.user.id);
       if (profileError || !isUserRole(profile?.role)) {
         Alert.alert(
           'Verification failed',
@@ -83,17 +80,16 @@ export default function VerifyEmailScreen() {
   };
 
   const resendVerification = async () => {
-    if (!supabase || !email) {
+    if (!isAuthConfigured() || !email) {
       Alert.alert('Unable to send link', 'Your email address could not be loaded. Please sign up again.');
       return;
     }
 
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email: normalizeEmail(email),
-      });
+      const { error } = await authService.resendSignupVerification(
+        normalizeEmail(email),
+      );
       Alert.alert(
         error ? 'Unable to send link' : 'Link sent',
         !error

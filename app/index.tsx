@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { getGuardDestination } from '../lib/routeGuard';
-import { useAuthStatus } from '../lib/authStatus';
+import { getGuardDestination } from '../features/auth/routeGuard';
+import { useAuthStatus } from '../features/auth/authStatus';
 import { useLaunchStatus } from '../lib/launchStatus';
 
 const SPLASH_DURATION_MS = 5000;

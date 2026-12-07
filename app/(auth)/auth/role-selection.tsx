@@ -15,10 +15,10 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
-import { supabase } from "../../../lib/supabase";
-import type { UserRole } from "../../../lib/routeGuard";
-import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+import { authService, isAuthConfigured } from "../../../features/auth/authService";
+import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../features/auth/authStatus";
+import type { UserRole } from "../../../features/auth/routeGuard";
+import { logAuthError, mapAuthError } from "../../../features/auth/authErrors";
 
 
 interface Styles {
@@ -51,7 +51,7 @@ export default function RoleSelection() {
 
   const proceedToAuth = async (role: UserRole) => {
     if (session && !assignedRole) {
-      if (!supabase) {
+      if (!isAuthConfigured()) {
         Alert.alert('Unable to continue', 'Supabase is not configured. Please try again later.');
         return;
       }
@@ -59,9 +59,7 @@ export default function RoleSelection() {
       setCompletingSignup(true);
       try {
         await AsyncStorage.setItem(PENDING_AUTH_ROLE_KEY, role);
-        const { error } = await supabase.functions.invoke('complete-signup', {
-          body: { role },
-        });
+        const { error } = await authService.completeSignup(role);
         if (error) {
           throw error;
         }

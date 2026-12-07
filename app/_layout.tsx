@@ -13,8 +13,8 @@ import {
 } from '../lib/fontAvailability';
 import { LaunchStatusContext } from '../lib/launchStatus';
 import { getOnboardingCompleted } from '../lib/onboardingStorage';
-import { AuthStatusProvider, useAuthStatus } from '../lib/authStatus';
-import { getGuardRedirect } from '../lib/routeGuard';
+import { AuthStatusProvider, useAuthStatus } from '../features/auth/authStatus';
+import { getGuardRedirect } from '../features/auth/routeGuard';
 import { AlertProvider } from '../components/AlertProvider';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {

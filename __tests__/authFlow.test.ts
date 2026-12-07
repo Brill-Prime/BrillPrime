@@ -1,16 +1,16 @@
-import { getGuardDestination, getGuardRedirect } from '../lib/routeGuard';
+import { getGuardDestination, getGuardRedirect } from '../features/auth/routeGuard';
 import {
   normalizeEmail,
   validateEmail,
   validateSignInForm,
   validateSignUpForm,
-} from '../lib/authValidation';
+} from '../features/auth/authValidation';
 import {
   normalizeSupabaseAnonKey,
   normalizeSupabaseUrl,
 } from '../lib/supabaseConfig';
-import { resolveProfileRole } from '../lib/authRole';
-import { mapAuthError } from '../lib/authErrors';
+import { resolveProfileRole } from '../features/auth/authRole';
+import { mapAuthError } from '../features/auth/authErrors';
 
 describe('startup route guard', () => {
   it('shows onboarding for a fresh install', () => {

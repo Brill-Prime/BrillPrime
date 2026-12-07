@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Image, ScrollView, Linking as NativeLinking } from "react-native";
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Image, ScrollView } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ExpoLinking from "expo-linking";
 import Ionicons from "../../../components/SafeIonicons";
@@ -8,9 +8,10 @@ import { useAlert } from "../../../components/AlertProvider";
 import AlertModal from "../../../components/AlertModal";
 import EmailIcon from '../../../components/EmailIcon';
 import LockIcon from '../../../components/LockIcon';
-import { supabase } from "../../../lib/supabase";
-import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
-import { isUserRole } from "../../../lib/routeGuard";
+import { authService, isAuthConfigured } from "../../../features/auth/authService";
+import { startSocialAuth } from "../../../features/auth/socialAuth";
+import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../features/auth/authStatus";
+import { isUserRole } from "../../../features/auth/routeGuard";
 import {
   MAX_AUTH_EMAIL_LENGTH,
   MAX_AUTH_NAME_LENGTH,
@@ -18,8 +19,8 @@ import {
   MAX_AUTH_PHONE_LENGTH,
   normalizeEmail,
   validateSignUpForm,
-} from "../../../lib/authValidation";
-import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+} from "../../../features/auth/authValidation";
+import { logAuthError, mapAuthError } from "../../../features/auth/authErrors";
 import { socialProviderImages } from "../../../lib/socialProviderImages";
 import AuthBackButton from "./AuthBackButton";
 
@@ -66,7 +67,7 @@ export default function SignUp() {
       return;
     }
 
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       showError("Sign Up Failed", "Supabase is not configured. Please try again later.");
       return;
     }
@@ -75,17 +76,17 @@ export default function SignUp() {
 
     try {
       await AsyncStorage.setItem(PENDING_AUTH_ROLE_KEY, selectedRole);
-      const { data, error: signUpError } = await supabase.auth.signUp({
-        email: normalizeEmail(formData.email),
-        password: formData.password,
-        options: {
+      const { data, error: signUpError } = await authService.signUpWithEmail(
+        normalizeEmail(formData.email),
+        formData.password,
+        {
           emailRedirectTo: ExpoLinking.createURL("auth/verify-email"),
           data: {
             full_name: formData.fullName.trim(),
             phone: formData.phone.trim(),
           },
         },
-      });
+      );
 
       if (signUpError) {
         await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
@@ -125,10 +126,8 @@ export default function SignUp() {
       ]);
 
       if (data.session) {
-        const { error: completionError } = await supabase.functions.invoke(
-          'complete-signup',
-          { body: { role: selectedRole } },
-        );
+        const { error: completionError } =
+          await authService.completeSignup(selectedRole);
         if (completionError) {
           throw completionError;
         }
@@ -155,7 +154,7 @@ export default function SignUp() {
       router.replace("/auth/role-selection");
       return;
     }
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       showError("Sign Up Failed", "Supabase is not configured. Please try again later.");
       return;
     }
@@ -164,22 +163,13 @@ export default function SignUp() {
       setLoading(true);
       await AsyncStorage.setItem(PENDING_AUTH_ROLE_KEY, selectedRole);
       const providerName = provider.toLowerCase() as 'google' | 'apple' | 'facebook';
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: providerName,
-        options: {
-          redirectTo: ExpoLinking.createURL('auth/signin', {
-            queryParams: { role: selectedRole },
-          }),
-          skipBrowserRedirect: true,
-        },
+      const redirectTo = ExpoLinking.createURL('auth/signin', {
+        queryParams: { role: selectedRole },
       });
-      if (error) {
-        throw error;
+      const result = await startSocialAuth(providerName, redirectTo);
+      if (result.type !== 'success') {
+        await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
       }
-      if (!data.url) {
-        throw new Error(`${provider} sign-up could not be started.`);
-      }
-      await NativeLinking.openURL(data.url);
     } catch (error) {
       logAuthError(`${provider} sign-up failed`, error);
       await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);

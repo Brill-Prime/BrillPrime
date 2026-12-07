@@ -13,7 +13,7 @@ import type { Session } from '@supabase/supabase-js';
 
 import { isUserRole, type UserRole } from './routeGuard';
 import { logAuthError, mapAuthError } from './authErrors';
-import { supabase } from './supabase';
+import { authService, isAuthConfigured } from './authService';
 
 export type VerificationStatus = 'not_required' | 'pending' | 'approved';
 
@@ -38,7 +38,7 @@ function getQueryValue(value: unknown): string | null {
 }
 
 async function consumeAuthRedirect(url: string): Promise<void> {
-  if (!supabase) {
+  if (!isAuthConfigured()) {
     return;
   }
 
@@ -47,7 +47,7 @@ async function consumeAuthRedirect(url: string): Promise<void> {
   const code = getQueryValue(query.code);
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { error } = await authService.exchangeCodeForSession(code);
     if (error) {
       throw error;
     }
@@ -66,7 +66,7 @@ async function consumeAuthRedirect(url: string): Promise<void> {
       otpType === 'email' ||
       otpType === 'phone_change')
   ) {
-    const { error } = await supabase.auth.verifyOtp({
+    const { error } = await authService.verifyOtp({
       token_hash: tokenHash,
       type: otpType,
     });
@@ -82,7 +82,7 @@ async function consumeAuthRedirect(url: string): Promise<void> {
     const accessToken = params.get('access_token');
     const refreshToken = params.get('refresh_token');
     if (accessToken && refreshToken) {
-      const { error } = await supabase.auth.setSession({
+      const { error } = await authService.setSession({
         access_token: accessToken,
         refresh_token: refreshToken,
       });
@@ -94,8 +94,8 @@ async function consumeAuthRedirect(url: string): Promise<void> {
 }
 
 export function AuthStatusProvider({ children }: { children: ReactNode }) {
-  const [initialized, setInitialized] = useState(!supabase);
-  const [profileReady, setProfileReady] = useState(!supabase);
+  const [initialized, setInitialized] = useState(!isAuthConfigured());
+  const [profileReady, setProfileReady] = useState(!isAuthConfigured());
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
   const [verificationStatus, setVerificationStatus] =
@@ -103,19 +103,16 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (currentSession: Session) => {
-    const client = supabase;
-    if (!client) {
+    if (!isAuthConfigured()) {
       setRole(null);
       setVerificationStatus(null);
       return;
     }
 
     const load = async () => {
-      const { data, error: profileError } = await client
-        .from('profiles')
-        .select('role, verification_status')
-        .eq('id', currentSession.user.id)
-        .maybeSingle();
+      const { data, error: profileError } = await authService.getProfile(
+        currentSession.user.id,
+      );
 
       if (profileError) {
         throw profileError;
@@ -132,10 +129,8 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
     if (!isUserRole(profile.role)) {
       const requestedRole = await AsyncStorage.getItem(PENDING_AUTH_ROLE_KEY);
       if (requestedRole && isUserRole(requestedRole)) {
-        const { error: completionError } = await client.functions.invoke(
-          'complete-signup',
-          { body: { role: requestedRole } },
-        );
+        const { error: completionError } =
+          await authService.completeSignup(requestedRole);
         if (completionError) {
           throw completionError;
         }
@@ -206,11 +201,11 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
   }, [loadProfile, session]);
 
   const refreshAuthState = useCallback(async () => {
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       throw new Error('Supabase is not configured.');
     }
 
-    const { data, error: sessionError } = await supabase.auth.getSession();
+    const { data, error: sessionError } = await authService.getSession();
     if (sessionError) {
       throw sessionError;
     }
@@ -218,10 +213,10 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
   }, [syncSession]);
 
   const signOut = useCallback(async () => {
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       throw new Error('Supabase is not configured.');
     }
-    const { error: signOutError } = await supabase.auth.signOut();
+    const { error: signOutError } = await authService.signOut();
     if (signOutError) {
       throw signOutError;
     }
@@ -233,12 +228,12 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       return;
     }
 
     let active = true;
-    const { data: authListener } = supabase.auth.onAuthStateChange(
+    const { data: authListener } = authService.onAuthStateChange(
       (_event, currentSession) => {
         setTimeout(() => {
           if (active) {
@@ -248,7 +243,7 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       },
     );
 
-    void supabase.auth
+    void authService
       .getSession()
       .then(({ data, error: sessionError }) => {
         if (!active) {

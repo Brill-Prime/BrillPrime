@@ -11,7 +11,6 @@ import {
   ScrollView,
   Dimensions,
   type ScaledSize,
-  Linking as NativeLinking,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -20,17 +19,18 @@ import * as ExpoLinking from "expo-linking";
 import { useAlert } from "../../../components/AlertProvider";
 import EmailIcon from '../../../components/EmailIcon';
 import LockIcon from '../../../components/LockIcon';
-import { supabase } from "../../../lib/supabase";
-import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
-import { isUserRole } from "../../../lib/routeGuard";
-import { resolveProfileRole } from "../../../lib/authRole";
+import { authService, isAuthConfigured } from "../../../features/auth/authService";
+import { startSocialAuth } from "../../../features/auth/socialAuth";
+import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../features/auth/authStatus";
+import { isUserRole } from "../../../features/auth/routeGuard";
+import { resolveProfileRole } from "../../../features/auth/authRole";
 import {
   MAX_AUTH_EMAIL_LENGTH,
   MAX_AUTH_PASSWORD_LENGTH,
   normalizeEmail,
   validateSignInForm,
-} from "../../../lib/authValidation";
-import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+} from "../../../features/auth/authValidation";
+import { logAuthError, mapAuthError } from "../../../features/auth/authErrors";
 import { socialProviderImages } from "../../../lib/socialProviderImages";
 import AuthBackButton from "./AuthBackButton";
 
@@ -81,8 +81,7 @@ export default function SignIn() {
       return;
     }
 
-    const client = supabase;
-    if (!client) {
+    if (!isAuthConfigured()) {
       const message = 'Supabase is not configured. Please try again later.';
       setError(message);
       showError("Sign In Failed", message);
@@ -91,20 +90,17 @@ export default function SignIn() {
 
     setLoading(true);
     try {
-      const { data, error: signInError } = await client.auth.signInWithPassword({
-        email: normalizeEmail(formData.email),
-        password: formData.password,
-      });
+      const { data, error: signInError } = await authService.signInWithPassword(
+        normalizeEmail(formData.email),
+        formData.password,
+      );
 
       if (signInError) {
         throw signInError;
       }
 
-      const { data: profile, error: profileError } = await client
-        .from('profiles')
-        .select('role')
-        .eq('id', data.user.id)
-        .single();
+      const { data: profile, error: profileError } =
+        await authService.getProfileRole(data.user.id);
       if (profileError) {
         throw profileError;
       }
@@ -113,9 +109,7 @@ export default function SignIn() {
         const pendingRole = await AsyncStorage.getItem(PENDING_AUTH_ROLE_KEY);
         const roleToComplete = isUserRole(pendingRole) ? pendingRole : selectedRole;
         const { data: completion, error: completionError } =
-          await client.functions.invoke('complete-signup', {
-            body: { role: roleToComplete },
-          });
+          await authService.completeSignup(roleToComplete);
         if (completionError) {
           throw completionError;
         }
@@ -145,7 +139,7 @@ export default function SignIn() {
       router.replace("/auth/role-selection");
       return;
     }
-    if (!supabase) {
+    if (!isAuthConfigured()) {
       const message = 'Supabase is not configured. Please try again later.';
       setError(message);
       showError("Sign In Failed", message);
@@ -156,22 +150,13 @@ export default function SignIn() {
       setLoading(true);
       await AsyncStorage.setItem(PENDING_AUTH_ROLE_KEY, selectedRole);
       const providerName = provider.toLowerCase() as 'google' | 'apple' | 'facebook';
-      const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: providerName,
-        options: {
-          redirectTo: ExpoLinking.createURL('auth/signin', {
-            queryParams: { role: selectedRole },
-          }),
-          skipBrowserRedirect: true,
-        },
+      const redirectTo = ExpoLinking.createURL('auth/signin', {
+        queryParams: { role: selectedRole },
       });
-      if (oauthError) {
-        throw oauthError;
+      const result = await startSocialAuth(providerName, redirectTo);
+      if (result.type !== 'success') {
+        await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
       }
-      if (!data.url) {
-        throw new Error(`${provider} sign-in could not be started.`);
-      }
-      await NativeLinking.openURL(data.url);
     } catch (error) {
       logAuthError(`${provider} sign-in failed`, error);
       await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
