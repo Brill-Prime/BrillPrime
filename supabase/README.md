@@ -2,6 +2,8 @@
 
 The app uses only `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
 Never put a service-role key in the app or a committed file.
+After changing either public variable in `.env`, restart the Expo development
+server so the new values are included in the JavaScript bundle.
 
 The `complete-signup` Edge Function reads `SUPABASE_URL`,
 `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from its server environment.
