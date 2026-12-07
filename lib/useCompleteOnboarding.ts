@@ -28,7 +28,7 @@ export function useCompleteOnboarding() {
 
       setOnboardingCompleted(true);
       router.dismissAll();
-      router.replace('/app-entry');
+      router.replace('/auth/role-selection');
     } catch (error) {
       console.error('Unable to complete onboarding.', error);
       Alert.alert('Could not save your progress', 'Please try again.');

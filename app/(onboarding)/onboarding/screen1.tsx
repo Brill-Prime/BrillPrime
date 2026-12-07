@@ -13,9 +13,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 
-import { BrandText } from "../../components/BrandText";
-import { colors, spacing, typography } from "../../constants/theme";
-import { useCompleteOnboarding } from "../../lib/useCompleteOnboarding";
+import { BrandText } from "../../../components/BrandText";
+import { colors, spacing, typography } from "../../../constants/theme";
+import { useCompleteOnboarding } from "../../../lib/useCompleteOnboarding";
 
 export default function OnboardingScreen1() {
   const router = useRouter();
@@ -61,7 +61,7 @@ export default function OnboardingScreen1() {
       >
         <View style={styles.imageContainer}>
           <Image
-            source={require("../../assets/images/onboarding_img1.png")}
+            source={require("../../../assets/images/onboarding_img1.png")}
             style={styles.image}
             resizeMode="contain"
           />

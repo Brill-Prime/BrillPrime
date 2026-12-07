@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { getInitialRoute } from '../lib/initialRoute';
+import { getGuardDestination } from '../lib/routeGuard';
+import { useAuthStatus } from '../lib/authStatus';
 import { useLaunchStatus } from '../lib/launchStatus';
 
 const SPLASH_DURATION_MS = 5000;
@@ -10,6 +11,7 @@ const SPLASH_DURATION_MS = 5000;
 export default function IndexRoute() {
   const router = useRouter();
   const { onboardingCompleted } = useLaunchStatus();
+  const { session, role } = useAuthStatus();
   const [pulseAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
@@ -35,11 +37,17 @@ export default function IndexRoute() {
 
   useEffect(() => {
     const splashTimer = setTimeout(() => {
-      router.replace(getInitialRoute(onboardingCompleted));
+      router.replace(
+        getGuardDestination({
+          hasSession: session !== null,
+          onboardingCompleted: onboardingCompleted === true,
+          role,
+        }),
+      );
     }, SPLASH_DURATION_MS);
 
     return () => clearTimeout(splashTimer);
-  }, [onboardingCompleted, router]);
+  }, [onboardingCompleted, role, router, session]);
 
   return (
     <View style={styles.container}>

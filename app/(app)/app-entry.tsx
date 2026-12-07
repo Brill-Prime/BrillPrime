@@ -1,8 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BrandText } from '../components/BrandText';
-import { colors, spacing, typography } from '../constants/theme';
+import { BrandText } from '../../components/BrandText';
+import { colors, spacing, typography } from '../../constants/theme';
 
 export default function AppEntryScreen() {
   return (
