@@ -9,6 +9,7 @@ import {
   normalizeSupabaseAnonKey,
   normalizeSupabaseUrl,
 } from '../lib/supabaseConfig';
+import { resolveProfileRole } from '../lib/authRole';
 import { mapAuthError } from '../lib/authErrors';
 
 describe('startup route guard', () => {
@@ -105,6 +106,40 @@ describe('auth error mapping', () => {
     const failure = mapAuthError({ status: 503, message: 'postgres password=secret' });
     expect(failure.message).not.toContain('postgres');
     expect(failure.message).not.toContain('secret');
+  });
+});
+
+describe('sign-in profile role recovery', () => {
+  it.each(['consumer', 'merchant', 'driver'] as const)(
+    'keeps the existing %s role without invoking signup completion',
+    async (role) => {
+      const completeSignup = jest.fn();
+
+      await expect(resolveProfileRole(role, completeSignup)).resolves.toBe(role);
+      expect(completeSignup).not.toHaveBeenCalled();
+    },
+  );
+
+  it('completes signup when the authenticated profile has no role', async () => {
+    const completeSignup = jest.fn().mockResolvedValue({ role: 'merchant' });
+
+    await expect(resolveProfileRole(null, completeSignup)).resolves.toBe('merchant');
+    expect(completeSignup).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not overwrite an unsupported non-null role', async () => {
+    const completeSignup = jest.fn();
+
+    await expect(resolveProfileRole('unexpected', completeSignup)).rejects.toThrow(
+      'Your account role is not available. Please contact support.',
+    );
+    expect(completeSignup).not.toHaveBeenCalled();
+  });
+
+  it('rejects signup completion responses without a supported role', async () => {
+    await expect(
+      resolveProfileRole(null, async () => ({ role: 'unexpected' })),
+    ).rejects.toThrow('Your account role is not available. Please contact support.');
   });
 });
 

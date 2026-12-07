@@ -23,6 +23,7 @@ import LockIcon from '../../../components/LockIcon';
 import { supabase } from "../../../lib/supabase";
 import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
 import { isUserRole } from "../../../lib/routeGuard";
+import { resolveProfileRole } from "../../../lib/authRole";
 import {
   MAX_AUTH_EMAIL_LENGTH,
   MAX_AUTH_PASSWORD_LENGTH,
@@ -80,7 +81,8 @@ export default function SignIn() {
       return;
     }
 
-    if (!supabase) {
+    const client = supabase;
+    if (!client) {
       const message = 'Supabase is not configured. Please try again later.';
       setError(message);
       showError("Sign In Failed", message);
@@ -89,7 +91,7 @@ export default function SignIn() {
 
     setLoading(true);
     try {
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+      const { data, error: signInError } = await client.auth.signInWithPassword({
         email: normalizeEmail(formData.email),
         password: formData.password,
       });
@@ -98,7 +100,7 @@ export default function SignIn() {
         throw signInError;
       }
 
-      const { data: profile, error: profileError } = await supabase
+      const { data: profile, error: profileError } = await client
         .from('profiles')
         .select('role')
         .eq('id', data.user.id)
@@ -107,9 +109,18 @@ export default function SignIn() {
         throw profileError;
       }
 
-      if (!isUserRole(profile.role)) {
-        throw new Error('Your account role is not available. Please contact support.');
-      }
+      await resolveProfileRole(profile.role, async () => {
+        const pendingRole = await AsyncStorage.getItem(PENDING_AUTH_ROLE_KEY);
+        const roleToComplete = isUserRole(pendingRole) ? pendingRole : selectedRole;
+        const { data: completion, error: completionError } =
+          await client.functions.invoke('complete-signup', {
+            body: { role: roleToComplete },
+          });
+        if (completionError) {
+          throw completionError;
+        }
+        return completion;
+      });
 
       await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
       await refreshAuthState();
