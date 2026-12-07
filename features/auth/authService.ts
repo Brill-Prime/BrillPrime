@@ -72,7 +72,7 @@ export const authService = {
   },
 
   signOut() {
-    return getClient().auth.signOut();
+    return getClient().auth.signOut({ scope: 'local' });
   },
 
   onAuthStateChange(

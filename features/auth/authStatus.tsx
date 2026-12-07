@@ -219,13 +219,28 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
     }
     const { error: signOutError } = await authService.signOut();
     if (signOutError) {
-      throw signOutError;
+      const { data, error: sessionError } = await authService.getSession();
+      if (sessionError) {
+        throw sessionError;
+      }
+      if (data.session) {
+        throw signOutError;
+      }
+      logAuthError('Server sign-out failed after the local session was cleared', signOutError);
     }
     setSession(null);
     setRole(null);
     setVerificationStatus(null);
     setError(null);
     setProfileReady(true);
+    await AsyncStorage.multiRemove([
+      PENDING_AUTH_ROLE_KEY,
+      'pendingUserData',
+      'tempUserEmail',
+      'tempUserRole',
+      'selectedRole',
+      'pendingRoleSwitch',
+    ]);
   }, []);
 
   useEffect(() => {

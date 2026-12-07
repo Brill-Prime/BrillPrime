@@ -7,6 +7,7 @@ jest.mock('../lib/supabase', () => ({
       signInWithPassword: jest.fn(),
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
+      signOut: jest.fn(),
     },
     functions: {
       invoke: jest.fn(),
@@ -57,5 +58,15 @@ describe('auth service boundary', () => {
 
     expect(jest.mocked(client.auth.startAutoRefresh)).toHaveBeenCalledTimes(1);
     expect(jest.mocked(client.auth.stopAutoRefresh)).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests Supabase local-session sign-out', async () => {
+    const client = getMockClient();
+
+    await authService.signOut();
+
+    expect(jest.mocked(client.auth.signOut)).toHaveBeenCalledWith({
+      scope: 'local',
+    });
   });
 });
