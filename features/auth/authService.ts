@@ -103,8 +103,12 @@ export const authService = {
     return getClient().auth.setSession(input);
   },
 
-  resetPasswordForEmail(email: string) {
-    return getClient().auth.resetPasswordForEmail(email);
+  resetPasswordForEmail(email: string, redirectTo: string) {
+    return getClient().auth.resetPasswordForEmail(email, { redirectTo });
+  },
+
+  updatePassword(password: string) {
+    return getClient().auth.updateUser({ password });
   },
 
   resendSignupVerification(email: string) {

@@ -8,6 +8,8 @@ jest.mock('../lib/supabase', () => ({
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
       signOut: jest.fn(),
+      resetPasswordForEmail: jest.fn(),
+      updateUser: jest.fn(),
     },
     functions: {
       invoke: jest.fn(),
@@ -67,6 +69,28 @@ describe('auth service boundary', () => {
 
     expect(jest.mocked(client.auth.signOut)).toHaveBeenCalledWith({
       scope: 'local',
+    });
+  });
+
+  it('sends password reset emails to the app recovery redirect', async () => {
+    const client = getMockClient();
+    const redirectTo = 'brillprime://auth/reset-password?flow=password-reset';
+
+    await authService.resetPasswordForEmail('person@example.com', redirectTo);
+
+    expect(jest.mocked(client.auth.resetPasswordForEmail)).toHaveBeenCalledWith(
+      'person@example.com',
+      { redirectTo },
+    );
+  });
+
+  it('updates the password through the authenticated Supabase session', async () => {
+    const client = getMockClient();
+
+    await authService.updatePassword('new-password');
+
+    expect(jest.mocked(client.auth.updateUser)).toHaveBeenCalledWith({
+      password: 'new-password',
     });
   });
 });

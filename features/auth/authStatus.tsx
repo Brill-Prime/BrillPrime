@@ -14,9 +14,17 @@ import type { Session } from '@supabase/supabase-js';
 
 import { isUserRole, type UserRole } from './routeGuard';
 import { logAuthError, mapAuthError } from './authErrors';
+import { isPasswordRecoveryRedirect } from './authRecovery';
 import { authService, isAuthConfigured } from './authService';
 
 export type VerificationStatus = 'not_required' | 'pending' | 'approved';
+export type PasswordRecoveryStatus =
+  | 'checking'
+  | 'idle'
+  | 'processing'
+  | 'ready'
+  | 'failed'
+  | 'completed';
 
 interface AuthStatus {
   initialized: boolean;
@@ -24,9 +32,11 @@ interface AuthStatus {
   session: Session | null;
   role: UserRole | null;
   verificationStatus: VerificationStatus | null;
+  passwordRecoveryStatus: PasswordRecoveryStatus;
   error: string | null;
   refreshAuthState: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  completePasswordRecovery: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -38,9 +48,9 @@ function getQueryValue(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-async function consumeAuthRedirect(url: string): Promise<void> {
+async function consumeAuthRedirect(url: string): Promise<boolean> {
   if (!isAuthConfigured()) {
-    return;
+    return false;
   }
 
   const parsed = Linking.parse(url);
@@ -52,7 +62,7 @@ async function consumeAuthRedirect(url: string): Promise<void> {
     if (error) {
       throw error;
     }
-    return;
+    return isPasswordRecoveryRedirect(url);
   }
 
   const tokenHash = getQueryValue(query.token_hash);
@@ -74,7 +84,7 @@ async function consumeAuthRedirect(url: string): Promise<void> {
     if (error) {
       throw error;
     }
-    return;
+    return otpType === 'recovery';
   }
 
   const fragment = url.split('#')[1];
@@ -90,8 +100,11 @@ async function consumeAuthRedirect(url: string): Promise<void> {
       if (error) {
         throw error;
       }
+      return params.get('type') === 'recovery';
     }
   }
+
+  return false;
 }
 
 export function AuthStatusProvider({ children }: { children: ReactNode }) {
@@ -101,6 +114,10 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<UserRole | null>(null);
   const [verificationStatus, setVerificationStatus] =
     useState<VerificationStatus | null>(null);
+  const [passwordRecoveryStatus, setPasswordRecoveryStatus] =
+    useState<PasswordRecoveryStatus>(
+      isAuthConfigured() ? 'checking' : 'idle',
+    );
   const [error, setError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (currentSession: Session) => {
@@ -213,6 +230,10 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
     await syncSession(data.session, true);
   }, [syncSession]);
 
+  const completePasswordRecovery = useCallback(() => {
+    setPasswordRecoveryStatus('completed');
+  }, []);
+
   const signOut = useCallback(async () => {
     if (!isAuthConfigured()) {
       throw new Error('Supabase is not configured.');
@@ -298,20 +319,65 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
         }
       });
 
-    const handleUrl = (url: string) => {
-      void consumeAuthRedirect(url).catch((redirectError: unknown) => {
+    const processedRecoveryUrls = new Set<string>();
+    const handleUrl = async (url: string) => {
+      const recoveryRedirect = isPasswordRecoveryRedirect(url);
+      if (recoveryRedirect) {
+        if (processedRecoveryUrls.has(url)) {
+          return;
+        }
+        processedRecoveryUrls.add(url);
+        setPasswordRecoveryStatus('processing');
+      }
+
+      try {
+        const isRecoverySession = await consumeAuthRedirect(url);
+        if (recoveryRedirect) {
+          if (!isRecoverySession) {
+            throw new Error('The password reset link is invalid or expired.');
+          }
+          const { data, error: sessionError } = await authService.getSession();
+          if (sessionError) {
+            throw sessionError;
+          }
+          if (!data.session) {
+            throw new Error('The password reset session could not be established.');
+          }
+          setPasswordRecoveryStatus('ready');
+        } else {
+          setPasswordRecoveryStatus((status) =>
+            status === 'checking' ? 'idle' : status,
+          );
+        }
+      } catch (redirectError: unknown) {
+        if (recoveryRedirect) {
+          setPasswordRecoveryStatus('failed');
+        } else {
+          setPasswordRecoveryStatus((status) =>
+            status === 'checking' ? 'idle' : status,
+          );
+        }
         logAuthError('Unable to complete authentication redirect', redirectError);
         setError(mapAuthError(redirectError).message);
-      });
+      }
     };
-    const linkingSubscription = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    const linkingSubscription = Linking.addEventListener('url', ({ url }) => {
+      void handleUrl(url);
+    });
     void Linking.getInitialURL()
       .then((url) => {
         if (url) {
-          handleUrl(url);
+          void handleUrl(url);
+        } else {
+          setPasswordRecoveryStatus((status) =>
+            status === 'checking' ? 'idle' : status,
+          );
         }
       })
       .catch((linkError: unknown) => {
+        setPasswordRecoveryStatus((status) =>
+          status === 'checking' ? 'idle' : status,
+        );
         logAuthError('Unable to open authentication link', linkError);
         setError(mapAuthError(linkError).message);
       });
@@ -334,17 +400,21 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       session,
       role,
       verificationStatus,
+      passwordRecoveryStatus,
       error,
       refreshAuthState,
       refreshProfile,
+      completePasswordRecovery,
       signOut,
     }),
     [
       error,
       initialized,
       profileReady,
+      passwordRecoveryStatus,
       refreshAuthState,
       refreshProfile,
+      completePasswordRecovery,
       role,
       session,
       signOut,

@@ -17,6 +17,7 @@ The Expo Router screens remain at their existing paths and retain their current 
 
 - `lib/supabase.ts` creates the Supabase client from `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`, normalized by `lib/supabaseConfig.ts`. It configures AsyncStorage-backed session persistence. `AuthStatusProvider` starts and stops token refresh with React Native app foreground/background transitions.
 - The client uses Supabase Auth password signup/sign-in, OAuth for Google/Apple/Facebook, password reset, verification resend, session restoration, and deep-link code/OTP exchange. `expo-linking` handles inbound links; `expo-web-browser` runs OAuth in an auth session and returns to the same callback URI.
+- Password reset requests redirect to `brillprime://auth/reset-password`; the provider validates the recovery callback/session before the reset screen permits a password update. The Supabase Auth URL allowlist must include this redirect.
 - Auth profile operations read `public.profiles` (`id`, `role`, `verification_status`). The schema, trigger, RLS, and role/status constraints are defined in `supabase/migrations/20261207000000_auth_profiles.sql`; server-side signup metadata validation and trigger execution permissions are in `supabase/migrations/20261207001000_auth_profile_metadata_validation.sql` and `supabase/migrations/20261207002000_auth_trigger_execution.sql`.
 - Role assignment for `consumer`, `merchant`, and `driver` invokes the `complete-signup` Edge Function at `supabase/functions/complete-signup/index.ts`. The function validates the signed-in user and sets an initial role; it does not approve merchant or driver verification.
 - `AuthStatusProvider` is mounted by the root layout. The root layout and `app/index.tsx` consume auth state and the role guard. `lib/launchStatus.ts` and `lib/onboardingStorage.ts` remain the onboarding dependencies used for initial navigation.
@@ -28,7 +29,7 @@ The Expo Router screens remain at their existing paths and retain their current 
 ## Known limitations
 
 - Signup verification currently uses an email link; there is no OTP-entry UI or client-side resend cooldown. Email templates and OTP expiry are configured in the Supabase dashboard, not this repository.
-- Password reset can request an email and the auth provider can consume recovery links, but there is no set-new-password screen or password-update flow. The recovery redirect and allowed Supabase Redirect URLs still require live dashboard verification.
+- Password recovery now includes a set-new-password screen and calls `auth.updateUser({ password })`. The redirect allowlist, email delivery, and end-to-end recovery session still require live dashboard/device verification.
 - The startup route guard checks session and database role presence, but merchant/driver verification gating and role-specific route destinations are not implemented in the current app route tree. `app/(app)/app-entry.tsx` is still a placeholder.
 - Supabase sessions remain in plain AsyncStorage. This is not encrypted storage; migrate to Expo SecureStore only after resolving platform size/availability tradeoffs and validating session persistence on supported targets.
 

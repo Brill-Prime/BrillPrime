@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Image, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import * as ExpoLinking from "expo-linking";
 import Ionicons from "../../../components/SafeIonicons";
 import AlertModal from "../../../components/AlertModal";
 import { authService, isAuthConfigured } from "../../../features/auth/authService";
@@ -42,7 +43,13 @@ export default function ForgotPassword() {
     setIsLoading(true);
 
     try {
-      const { error } = await authService.resetPasswordForEmail(normalizeEmail(email));
+      const redirectTo = ExpoLinking.createURL("auth/reset-password", {
+        queryParams: { flow: "password-reset", role: role ?? undefined },
+      });
+      const { error } = await authService.resetPasswordForEmail(
+        normalizeEmail(email),
+        redirectTo,
+      );
       if (error) {
         const failure = mapAuthError(error);
         setErrorMessage(failure.message);

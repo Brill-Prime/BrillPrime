@@ -2,6 +2,7 @@ import { getGuardDestination, getGuardRedirect } from '../features/auth/routeGua
 import {
   normalizeEmail,
   validateEmail,
+  validatePasswordResetForm,
   validateSignInForm,
   validateSignUpForm,
 } from '../features/auth/authValidation';
@@ -11,6 +12,7 @@ import {
 } from '../lib/supabaseConfig';
 import { resolveProfileRole } from '../features/auth/authRole';
 import { logAuthError, mapAuthError } from '../features/auth/authErrors';
+import { isPasswordRecoveryRedirect } from '../features/auth/authRecovery';
 
 describe('startup route guard', () => {
   it('shows onboarding for a fresh install', () => {
@@ -83,6 +85,16 @@ describe('startup route guard', () => {
         hasSession: false,
         onboardingCompleted: false,
         role: null,
+      }),
+    ).toBeNull();
+  });
+
+  it('does not redirect away from the password recovery route', () => {
+    expect(
+      getGuardRedirect('/auth/reset-password', {
+        hasSession: true,
+        onboardingCompleted: true,
+        role: 'consumer',
       }),
     ).toBeNull();
   });
@@ -231,5 +243,36 @@ describe('auth form validation', () => {
     expect(validateSignInForm('', '')).toBe('Please fill in all fields');
     expect(validateEmail('taylor@example.com')).toBeNull();
     expect(validateEmail('')).toBe('Please enter your email address');
+  });
+
+  it('validates password-reset rules and confirmation', () => {
+    expect(validatePasswordResetForm('strongpass', 'strongpass')).toBeNull();
+    expect(validatePasswordResetForm('', '')).toBe('Please enter a new password');
+    expect(validatePasswordResetForm('short', 'short')).toBe(
+      'Password must be at least 6 characters',
+    );
+    expect(validatePasswordResetForm('strongpass', 'different')).toBe(
+      'Passwords do not match',
+    );
+    expect(validatePasswordResetForm('x'.repeat(129), 'x'.repeat(129))).toBe(
+      'Password must be 128 characters or fewer',
+    );
+  });
+});
+
+describe('password recovery redirects', () => {
+  it.each([
+    'brillprime://auth/reset-password?flow=password-reset&code=abc',
+    'brillprime://auth/reset-password?token_hash=abc&type=recovery',
+    'brillprime://auth/reset-password#access_token=abc&refresh_token=def&type=recovery',
+    'brillprime://auth/reset-password?error=access_denied',
+  ])('recognizes recovery callback %s', (url) => {
+    expect(isPasswordRecoveryRedirect(url)).toBe(true);
+  });
+
+  it('does not classify a sign-in link as a password recovery callback', () => {
+    expect(isPasswordRecoveryRedirect('brillprime://auth/signin?code=abc')).toBe(
+      false,
+    );
   });
 });

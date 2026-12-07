@@ -39,6 +39,10 @@ export function getGuardRedirect(
     return null;
   }
 
+  if (currentPath === '/auth/reset-password') {
+    return null;
+  }
+
   if (state.hasSession && state.role) {
     return currentPath === '/app-entry' ? null : '/app-entry';
   }

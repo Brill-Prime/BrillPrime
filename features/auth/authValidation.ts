@@ -69,6 +69,29 @@ export function validateSignInForm(email: string, password: string): string | nu
   return null;
 }
 
+export function validatePasswordResetForm(
+  password: string,
+  confirmPassword: string,
+): string | null {
+  if (!password) {
+    return 'Please enter a new password';
+  }
+
+  if (password.length < 6) {
+    return 'Password must be at least 6 characters';
+  }
+
+  if (password.length > MAX_AUTH_PASSWORD_LENGTH) {
+    return `Password must be ${MAX_AUTH_PASSWORD_LENGTH} characters or fewer`;
+  }
+
+  if (password !== confirmPassword) {
+    return 'Passwords do not match';
+  }
+
+  return null;
+}
+
 export function validateEmail(email: string): string | null {
   const normalizedEmail = normalizeEmail(email);
   if (!normalizedEmail) {
