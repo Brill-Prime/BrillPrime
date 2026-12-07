@@ -63,6 +63,14 @@ export const authService = {
     return getClient().auth.getSession();
   },
 
+  startAutoRefresh() {
+    return getClient().auth.startAutoRefresh();
+  },
+
+  stopAutoRefresh() {
+    return getClient().auth.stopAutoRefresh();
+  },
+
   signOut() {
     return getClient().auth.signOut();
   },

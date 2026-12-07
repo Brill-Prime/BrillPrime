@@ -5,6 +5,8 @@ jest.mock('../lib/supabase', () => ({
   supabase: {
     auth: {
       signInWithPassword: jest.fn(),
+      startAutoRefresh: jest.fn(),
+      stopAutoRefresh: jest.fn(),
     },
     functions: {
       invoke: jest.fn(),
@@ -45,5 +47,15 @@ describe('auth service boundary', () => {
       'complete-signup',
       { body: { role: 'driver' } },
     );
+  });
+
+  it('starts and stops automatic token refresh through the Supabase client', async () => {
+    const client = getMockClient();
+
+    await authService.startAutoRefresh();
+    await authService.stopAutoRefresh();
+
+    expect(jest.mocked(client.auth.startAutoRefresh)).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(client.auth.stopAutoRefresh)).toHaveBeenCalledTimes(1);
   });
 });

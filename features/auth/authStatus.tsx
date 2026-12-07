@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
+import { AppState } from 'react-native';
 import React, {
   createContext,
   useCallback,
@@ -243,6 +244,21 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       },
     );
 
+    const handleAppStateChange = (nextAppState: string) => {
+      const refreshTask =
+        nextAppState === 'active'
+          ? authService.startAutoRefresh()
+          : authService.stopAutoRefresh();
+      void refreshTask.catch((refreshError: unknown) => {
+        logAuthError('Unable to update auth token refresh state', refreshError);
+      });
+    };
+    const appStateSubscription = AppState.addEventListener(
+      'change',
+      handleAppStateChange,
+    );
+    handleAppStateChange(AppState.currentState ?? 'background');
+
     void authService
       .getSession()
       .then(({ data, error: sessionError }) => {
@@ -289,6 +305,10 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       active = false;
       authListener.subscription.unsubscribe();
       linkingSubscription.remove();
+      appStateSubscription.remove();
+      void authService.stopAutoRefresh().catch((refreshError: unknown) => {
+        logAuthError('Unable to stop auth token refresh', refreshError);
+      });
     };
   }, [syncSession]);
 
