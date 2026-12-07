@@ -10,7 +10,7 @@ import {
   normalizeSupabaseUrl,
 } from '../lib/supabaseConfig';
 import { resolveProfileRole } from '../features/auth/authRole';
-import { mapAuthError } from '../features/auth/authErrors';
+import { logAuthError, mapAuthError } from '../features/auth/authErrors';
 
 describe('startup route guard', () => {
   it('shows onboarding for a fresh install', () => {
@@ -92,6 +92,8 @@ describe('auth error mapping', () => {
   it.each([
     [{ code: 'invalid_credentials' }, 'invalid_credentials'],
     [{ code: 'user_already_exists' }, 'already_registered'],
+    [{ code: 'invalid_otp' }, 'verification_code_invalid'],
+    [{ code: 'otp_expired' }, 'verification_expired'],
     [{ code: 'weak_password' }, 'weak_password'],
     [{ code: 'email_address_invalid' }, 'invalid_email'],
     [{ name: 'AuthRetryableFetchError', message: 'fetch failed' }, 'network'],
@@ -106,6 +108,25 @@ describe('auth error mapping', () => {
     const failure = mapAuthError({ status: 503, message: 'postgres password=secret' });
     expect(failure.message).not.toContain('postgres');
     expect(failure.message).not.toContain('secret');
+  });
+
+  it('logs only a safe error category, never raw auth details', () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const sensitiveError = {
+      code: 'unexpected_error',
+      message: 'email=person@example.com token=secret password=hunter2',
+    };
+
+    try {
+      logAuthError('Sign in failed', sensitiveError);
+      expect(consoleError).toHaveBeenCalledWith('[Auth] Sign in failed', 'unknown');
+      expect(consoleError).not.toHaveBeenCalledWith(
+        expect.anything(),
+        sensitiveError,
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 

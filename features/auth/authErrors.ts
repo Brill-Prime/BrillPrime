@@ -1,6 +1,8 @@
 export type AuthErrorCategory =
   | 'already_registered'
   | 'email_not_confirmed'
+  | 'verification_code_invalid'
+  | 'verification_expired'
   | 'invalid_credentials'
   | 'invalid_email'
   | 'weak_password'
@@ -51,6 +53,28 @@ export function mapAuthError(error: unknown): AuthErrorPresentation {
       category: 'email_not_confirmed',
       title: 'Verify Your Email',
       message: 'Please verify your email using the link we sent before signing in.',
+    };
+  }
+
+  if (
+    /otp_expired|token_expired|expired.*(otp|token)|otp.*expired/.test(searchable)
+  ) {
+    return {
+      category: 'verification_expired',
+      title: 'Verification Expired',
+      message: 'This verification code or link has expired. Request a new one and try again.',
+    };
+  }
+
+  if (
+    /invalid_otp|otp_invalid|token_hash_invalid|invalid.*(otp|token_hash)/.test(
+      searchable,
+    )
+  ) {
+    return {
+      category: 'verification_code_invalid',
+      title: 'Verification Failed',
+      message: 'That verification code is incorrect. Check it and try again.',
     };
   }
 
@@ -135,6 +159,6 @@ export function mapAuthError(error: unknown): AuthErrorPresentation {
 
 export function logAuthError(context: string, error: unknown): void {
   if (__DEV__) {
-    console.error(`[Auth] ${context}`, error);
+    console.error(`[Auth] ${context}`, mapAuthError(error).category);
   }
 }
