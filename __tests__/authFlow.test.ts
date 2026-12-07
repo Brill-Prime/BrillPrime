@@ -46,6 +46,19 @@ describe('startup route guard', () => {
     ).toBe('/auth/role-selection');
   });
 
+  it.each(['consumer', 'merchant', 'driver'] as const)(
+    'routes a valid %s session to app entry',
+    (role) => {
+      expect(
+        getGuardDestination({
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+        }),
+      ).toBe('/app-entry');
+    },
+  );
+
   it('allows auth routes after onboarding but redirects app routes without a session', () => {
     const state = {
       hasSession: false,

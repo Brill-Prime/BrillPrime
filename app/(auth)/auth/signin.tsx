@@ -216,7 +216,7 @@ export default function SignIn() {
                 style={styles.input}
                 value={formData.email}
                 onChangeText={(value) => handleInputChange("email", value)}
-                placeholder="Email or phone number"
+                placeholder="Email"
                 placeholderTextColor="#9CA3AF"
                 keyboardType="email-address"
                 autoCapitalize="none"

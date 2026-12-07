@@ -1,7 +1,3 @@
-drop table if exists public.role_requests cascade;
-drop table if exists public.user_roles cascade;
-drop table if exists public.profiles cascade;
-
 do $$
 begin
   create type public.app_role as enum ('consumer', 'merchant', 'driver');

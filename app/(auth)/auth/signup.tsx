@@ -360,7 +360,7 @@ export default function SignUp() {
         visible={showOtpModal}
         type="success"
         title="Check your email"
-        message={`Firebase sent a verification link to ${formData.email}. Open the link to verify your account.`}
+        message={`Supabase sent a verification link to ${formData.email}. Open the link to verify your account.`}
         onClose={() => {
           setShowOtpModal(false);
           router.push("/auth/verify-email");

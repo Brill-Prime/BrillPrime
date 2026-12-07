@@ -98,7 +98,7 @@ export default function VerifyEmailScreen() {
       <Image source={require('../../../assets/images/logo.png')} style={styles.logo} resizeMode="contain" />
       <Text style={styles.title}>Verify your email</Text>
       <Text style={styles.message}>
-        Firebase sent a verification link to {email || 'your email address'}. Open the link, return here, and tap below.
+        Supabase sent a verification link to {email || 'your email address'}. Open the link, return here, and tap below.
       </Text>
       <TouchableOpacity style={styles.primaryButton} onPress={finishVerification} disabled={isLoading}>
         <Text style={styles.buttonText}>{isLoading ? 'Checking...' : "I've verified my email"}</Text>
