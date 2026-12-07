@@ -38,7 +38,7 @@ export default function SignIn() {
   const router = useRouter();
   const { role: roleParam } = useLocalSearchParams<{ role?: string }>();
   const selectedRole = isUserRole(roleParam) ? roleParam : null;
-  const { showError } = useAlert();
+  const { showError, showSuccess } = useAlert();
   const { refreshAuthState, error: authStateError } = useAuthStatus();
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
@@ -124,6 +124,7 @@ export default function SignIn() {
 
       await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
       await refreshAuthState();
+      showSuccess('Signed In', 'You have successfully signed in.');
       router.replace("/app-entry");
     } catch (error: unknown) {
       logAuthError('Sign in failed', error);

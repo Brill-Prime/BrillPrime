@@ -7,9 +7,11 @@ import { useAuthStatus } from '../../../lib/authStatus';
 import { isUserRole, type UserRole } from '../../../lib/routeGuard';
 import { logAuthError, mapAuthError } from '../../../lib/authErrors';
 import { normalizeEmail } from '../../../lib/authValidation';
+import { useAlert } from '../../../components/AlertProvider';
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
+  const { showSuccess } = useAlert();
   const { session, refreshAuthState } = useAuthStatus();
   const [email, setEmail] = useState('');
   const [requestedRole, setRequestedRole] = useState<UserRole | null>(null);
@@ -70,6 +72,7 @@ export default function VerifyEmailScreen() {
       await AsyncStorage.removeItem('pendingUserData');
       await AsyncStorage.removeItem('tempUserEmail');
       await AsyncStorage.removeItem('tempUserRole');
+      showSuccess('Email Verified', 'Your account is ready to use.');
       router.replace('/app-entry');
     } catch (error: unknown) {
       logAuthError('Email verification check failed', error);

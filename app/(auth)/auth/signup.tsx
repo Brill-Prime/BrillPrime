@@ -26,7 +26,7 @@ import AuthBackButton from "./AuthBackButton";
 export default function SignUp() {
   const router = useRouter();
   const { role: roleParam } = useLocalSearchParams<{ role?: string }>();
-  const { showError, showConfirmDialog } = useAlert();
+  const { showError, showConfirmDialog, showSuccess } = useAlert();
   const { refreshAuthState } = useAuthStatus();
   const selectedRole = isUserRole(roleParam) ? roleParam : null;
   const [formData, setFormData] = useState({
@@ -136,6 +136,7 @@ export default function SignUp() {
         await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
         await AsyncStorage.multiRemove(['pendingUserData', 'tempUserEmail', 'tempUserRole']);
         await refreshAuthState();
+        showSuccess('Account Created', 'Your account was created successfully.');
         router.replace("/app-entry");
       } else {
         setShowOtpModal(true);
