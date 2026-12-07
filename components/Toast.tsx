@@ -1,7 +1,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { Animated, Text, StyleSheet, Dimensions, Platform } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from './SafeIonicons';
 
 interface ToastProps {
   visible: boolean;

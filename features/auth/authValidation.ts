@@ -1,0 +1,110 @@
+export interface SignUpFormValues {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  confirmPassword: string;
+}
+
+export const MAX_AUTH_NAME_LENGTH = 100;
+export const MAX_AUTH_EMAIL_LENGTH = 254;
+export const MAX_AUTH_PASSWORD_LENGTH = 128;
+export const MAX_AUTH_PHONE_LENGTH = 11;
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function validateSignUpForm(values: SignUpFormValues): string | null {
+  const fullName = values.fullName.trim();
+  const email = normalizeEmail(values.email);
+  const phone = values.phone.trim();
+
+  if (!fullName) {
+    return 'Please enter your full name';
+  }
+
+  if (fullName.length > MAX_AUTH_NAME_LENGTH) {
+    return `Your name must be ${MAX_AUTH_NAME_LENGTH} characters or fewer`;
+  }
+
+  const emailError = validateEmail(email);
+  if (emailError) {
+    return emailError;
+  }
+
+  if (!/^\d{10,11}$/.test(phone)) {
+    return 'Please enter a valid phone number';
+  }
+
+  if (values.password.length < 6) {
+    return 'Password must be at least 6 characters';
+  }
+
+  if (values.password.length > MAX_AUTH_PASSWORD_LENGTH) {
+    return `Password must be ${MAX_AUTH_PASSWORD_LENGTH} characters or fewer`;
+  }
+
+  if (values.password !== values.confirmPassword) {
+    return 'Passwords do not match';
+  }
+
+  return null;
+}
+
+export function validateSignInForm(email: string, password: string): string | null {
+  if (!normalizeEmail(email) || !password) {
+    return 'Please fill in all fields';
+  }
+
+  const emailError = validateEmail(email);
+  if (emailError) {
+    return emailError;
+  }
+
+  if (password.length > MAX_AUTH_PASSWORD_LENGTH) {
+    return `Password must be ${MAX_AUTH_PASSWORD_LENGTH} characters or fewer`;
+  }
+
+  return null;
+}
+
+export function validatePasswordResetForm(
+  password: string,
+  confirmPassword: string,
+): string | null {
+  if (!password) {
+    return 'Please enter a new password';
+  }
+
+  if (password.length < 6) {
+    return 'Password must be at least 6 characters';
+  }
+
+  if (password.length > MAX_AUTH_PASSWORD_LENGTH) {
+    return `Password must be ${MAX_AUTH_PASSWORD_LENGTH} characters or fewer`;
+  }
+
+  if (password !== confirmPassword) {
+    return 'Passwords do not match';
+  }
+
+  return null;
+}
+
+export function validateEmail(email: string): string | null {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) {
+    return 'Please enter your email address';
+  }
+
+  if (normalizedEmail.length > MAX_AUTH_EMAIL_LENGTH) {
+    return `Email must be ${MAX_AUTH_EMAIL_LENGTH} characters or fewer`;
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return 'Please enter a valid email address';
+  }
+
+  return null;
+}

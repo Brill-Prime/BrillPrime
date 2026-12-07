@@ -10,8 +10,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { colors } from "../../constants/theme";
-import { useCompleteOnboarding } from "../../lib/useCompleteOnboarding";
+import { colors } from "../../../constants/theme";
+import { useCompleteOnboarding } from "../../../lib/useCompleteOnboarding";
 
 export default function OnboardingScreen3() {
   const [screenData, setScreenData] = useState(Dimensions.get("window"));
@@ -32,7 +32,7 @@ export default function OnboardingScreen3() {
       <View style={styles.content}>
         <View style={styles.imageContainer}>
           <Image
-            source={require("../../assets/images/onboarding_img3.png")}
+            source={require("../../../assets/images/onboarding_img3.png")}
             style={styles.image}
             resizeMode="contain"
           />

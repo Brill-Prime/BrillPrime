@@ -1,0 +1,278 @@
+import { getGuardDestination, getGuardRedirect } from '../features/auth/routeGuard';
+import {
+  normalizeEmail,
+  validateEmail,
+  validatePasswordResetForm,
+  validateSignInForm,
+  validateSignUpForm,
+} from '../features/auth/authValidation';
+import {
+  normalizeSupabaseAnonKey,
+  normalizeSupabaseUrl,
+} from '../lib/supabaseConfig';
+import { resolveProfileRole } from '../features/auth/authRole';
+import { logAuthError, mapAuthError } from '../features/auth/authErrors';
+import { isPasswordRecoveryRedirect } from '../features/auth/authRecovery';
+
+describe('startup route guard', () => {
+  it('shows onboarding for a fresh install', () => {
+    expect(
+      getGuardDestination({
+        hasSession: false,
+        onboardingCompleted: false,
+        role: null,
+      }),
+    ).toBe('/onboarding/screen1');
+  });
+
+  it('sends a completed onboarding flow without a session to role selection', () => {
+    expect(
+      getGuardDestination({
+        hasSession: false,
+        onboardingCompleted: true,
+        role: null,
+      }),
+    ).toBe('/auth/role-selection');
+  });
+
+  it('sends a valid session with a database role to the app entry', () => {
+    expect(
+      getGuardDestination({
+        hasSession: true,
+        onboardingCompleted: false,
+        role: 'merchant',
+      }),
+    ).toBe('/app-entry');
+  });
+
+  it('does not trust a session that has no database role', () => {
+    expect(
+      getGuardDestination({
+        hasSession: true,
+        onboardingCompleted: true,
+        role: null,
+      }),
+    ).toBe('/auth/role-selection');
+  });
+
+  it.each(['consumer', 'merchant', 'driver'] as const)(
+    'routes a valid %s session to app entry',
+    (role) => {
+      expect(
+        getGuardDestination({
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+        }),
+      ).toBe('/app-entry');
+    },
+  );
+
+  it('allows auth routes after onboarding but redirects app routes without a session', () => {
+    const state = {
+      hasSession: false,
+      onboardingCompleted: true,
+      role: null,
+    } as const;
+
+    expect(getGuardRedirect('/auth/signin', state)).toBeNull();
+    expect(getGuardRedirect('/app-entry', state)).toBe('/auth/role-selection');
+  });
+
+  it('keeps the splash route mounted until its startup decision is ready', () => {
+    expect(
+      getGuardRedirect('/index', {
+        hasSession: false,
+        onboardingCompleted: false,
+        role: null,
+      }),
+    ).toBeNull();
+  });
+
+  it('does not redirect away from the password recovery route', () => {
+    expect(
+      getGuardRedirect('/auth/reset-password', {
+        hasSession: true,
+        onboardingCompleted: true,
+        role: 'consumer',
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('auth error mapping', () => {
+  it.each([
+    [{ code: 'invalid_credentials' }, 'invalid_credentials'],
+    [{ code: 'user_already_exists' }, 'already_registered'],
+    [{ code: 'invalid_otp' }, 'verification_code_invalid'],
+    [{ code: 'otp_expired' }, 'verification_expired'],
+    [{ code: 'weak_password' }, 'weak_password'],
+    [{ code: 'email_address_invalid' }, 'invalid_email'],
+    [{ name: 'AuthRetryableFetchError', message: 'fetch failed' }, 'network'],
+    [{ message: 'Request timed out' }, 'timeout'],
+    [{ status: 503, message: 'temporary failure' }, 'server'],
+    [{ message: 'sensitive internal implementation detail' }, 'unknown'],
+  ] as const)('maps failures to safe category %s', (error, category) => {
+    expect(mapAuthError(error).category).toBe(category);
+  });
+
+  it('never exposes raw server error text in the user-facing message', () => {
+    const failure = mapAuthError({ status: 503, message: 'postgres password=secret' });
+    expect(failure.message).not.toContain('postgres');
+    expect(failure.message).not.toContain('secret');
+  });
+
+  it('logs only a safe error category, never raw auth details', () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const sensitiveError = {
+      code: 'unexpected_error',
+      message: 'email=person@example.com token=secret password=hunter2',
+    };
+
+    try {
+      logAuthError('Sign in failed', sensitiveError);
+      expect(consoleError).toHaveBeenCalledWith('[Auth] Sign in failed', 'unknown');
+      expect(consoleError).not.toHaveBeenCalledWith(
+        expect.anything(),
+        sensitiveError,
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
+describe('sign-in profile role recovery', () => {
+  it.each(['consumer', 'merchant', 'driver'] as const)(
+    'keeps the existing %s role without invoking signup completion',
+    async (role) => {
+      const completeSignup = jest.fn();
+
+      await expect(resolveProfileRole(role, completeSignup)).resolves.toBe(role);
+      expect(completeSignup).not.toHaveBeenCalled();
+    },
+  );
+
+  it('completes signup when the authenticated profile has no role', async () => {
+    const completeSignup = jest.fn().mockResolvedValue({ role: 'merchant' });
+
+    await expect(resolveProfileRole(null, completeSignup)).resolves.toBe('merchant');
+    expect(completeSignup).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not overwrite an unsupported non-null role', async () => {
+    const completeSignup = jest.fn();
+
+    await expect(resolveProfileRole('unexpected', completeSignup)).rejects.toThrow(
+      'Your account role is not available. Please contact support.',
+    );
+    expect(completeSignup).not.toHaveBeenCalled();
+  });
+
+  it('rejects signup completion responses without a supported role', async () => {
+    await expect(
+      resolveProfileRole(null, async () => ({ role: 'unexpected' })),
+    ).rejects.toThrow('Your account role is not available. Please contact support.');
+  });
+});
+
+describe('auth form validation', () => {
+  const validSignUp = {
+    fullName: 'Taylor Example',
+    email: 'taylor@example.com',
+    phone: '1234567890',
+    password: 'strongpass',
+    confirmPassword: 'strongpass',
+  };
+
+  it('accepts a complete signup form and rejects invalid required fields', () => {
+    expect(validateSignUpForm(validSignUp)).toBeNull();
+    expect(validateSignUpForm({ ...validSignUp, fullName: ' ' })).toBe(
+      'Please enter your full name',
+    );
+    expect(validateSignUpForm({ ...validSignUp, email: 'invalid' })).toBe(
+      'Please enter a valid email address',
+    );
+    expect(validateSignUpForm({ ...validSignUp, phone: '123' })).toBe(
+      'Please enter a valid phone number',
+    );
+    expect(validateSignUpForm({ ...validSignUp, password: '12345' })).toBe(
+      'Password must be at least 6 characters',
+    );
+    expect(validateSignUpForm({ ...validSignUp, confirmPassword: 'different' })).toBe(
+      'Passwords do not match',
+    );
+  });
+
+  it('normalizes email casing and whitespace and rejects input beyond limits', () => {
+    expect(normalizeEmail('  Taylor@Example.com ')).toBe('taylor@example.com');
+    expect(validateSignInForm('  Taylor@Example.com ', 'password')).toBeNull();
+    expect(validateSignUpForm({ ...validSignUp, fullName: 'x'.repeat(101) })).toBe(
+      'Your name must be 100 characters or fewer',
+    );
+    expect(validateSignInForm('taylor@example.com', 'x'.repeat(129))).toBe(
+      'Password must be 128 characters or fewer',
+    );
+  });
+});
+
+describe('Supabase public configuration normalization', () => {
+  it('accepts a quoted HTTPS URL and trims its trailing slash', () => {
+    expect(normalizeSupabaseUrl(' "https://project.supabase.co/" ')).toBe(
+      'https://project.supabase.co',
+    );
+  });
+
+  it('rejects invalid URLs and non-local insecure URLs', () => {
+    expect(normalizeSupabaseUrl('not-a-url')).toBeNull();
+    expect(normalizeSupabaseUrl('http://project.supabase.co')).toBeNull();
+  });
+
+  it('trims whitespace and surrounding quotes from the anonymous key', () => {
+    expect(normalizeSupabaseAnonKey(' "public-key" ')).toBe('public-key');
+    expect(normalizeSupabaseAnonKey('  ')).toBeNull();
+  });
+});
+
+describe('auth form validation', () => {
+  it('validates sign-in credentials and password-reset email', () => {
+    expect(validateSignInForm('taylor@example.com', 'password')).toBeNull();
+    expect(validateSignInForm('invalid', 'password')).toBe(
+      'Please enter a valid email address',
+    );
+    expect(validateSignInForm('', '')).toBe('Please fill in all fields');
+    expect(validateEmail('taylor@example.com')).toBeNull();
+    expect(validateEmail('')).toBe('Please enter your email address');
+  });
+
+  it('validates password-reset rules and confirmation', () => {
+    expect(validatePasswordResetForm('strongpass', 'strongpass')).toBeNull();
+    expect(validatePasswordResetForm('', '')).toBe('Please enter a new password');
+    expect(validatePasswordResetForm('short', 'short')).toBe(
+      'Password must be at least 6 characters',
+    );
+    expect(validatePasswordResetForm('strongpass', 'different')).toBe(
+      'Passwords do not match',
+    );
+    expect(validatePasswordResetForm('x'.repeat(129), 'x'.repeat(129))).toBe(
+      'Password must be 128 characters or fewer',
+    );
+  });
+});
+
+describe('password recovery redirects', () => {
+  it.each([
+    'brillprime://auth/reset-password?flow=password-reset&code=abc',
+    'brillprime://auth/reset-password?token_hash=abc&type=recovery',
+    'brillprime://auth/reset-password#access_token=abc&refresh_token=def&type=recovery',
+    'brillprime://auth/reset-password?error=access_denied',
+  ])('recognizes recovery callback %s', (url) => {
+    expect(isPasswordRecoveryRedirect(url)).toBe(true);
+  });
+
+  it('does not classify a sign-in link as a password recovery callback', () => {
+    expect(isPasswordRecoveryRedirect('brillprime://auth/signin?code=abc')).toBe(
+      false,
+    );
+  });
+});
