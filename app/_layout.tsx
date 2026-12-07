@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -23,6 +24,7 @@ export default function RootLayout() {
     [typography.fontFamily.medium]: require('../assets/fonts/Montserrat-Medium.ttf'),
     [typography.fontFamily.semiBold]: require('../assets/fonts/Montserrat-SemiBold.ttf'),
     [typography.fontFamily.bold]: require('../assets/fonts/Montserrat-Bold.ttf'),
+    ...Ionicons.font,
   });
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
 
