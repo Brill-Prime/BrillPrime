@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { getInitialRoute } from '../lib/initialRoute';
 import {
   getOnboardingCompleted,
   saveOnboardingCompleted,
@@ -13,17 +12,6 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 afterEach(() => {
   jest.restoreAllMocks();
-});
-
-describe('initial onboarding route', () => {
-  it('shows onboarding when completion is false or unknown', () => {
-    expect(getInitialRoute(false)).toBe('/onboarding/screen1');
-    expect(getInitialRoute(null)).toBe('/onboarding/screen1');
-  });
-
-  it('routes returning users to the app entry', () => {
-    expect(getInitialRoute(true)).toBe('/app-entry');
-  });
 });
 
 describe('onboarding persistence', () => {

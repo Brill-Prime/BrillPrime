@@ -294,8 +294,8 @@ export default function SignUp() {
 
 
           {/* Sign Up Button */}
-          <TouchableOpacity 
-            style={[styles.signUpButton, loading && styles.signUpButtonDisabled]} 
+          <TouchableOpacity
+            style={[styles.signUpButton, loading && styles.signUpButtonDisabled]}
             onPress={handleSignUp}
             disabled={loading}
           >
