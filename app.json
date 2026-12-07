@@ -37,6 +37,11 @@
         "backgroundColor": "#FFFFFF"
       },
       "predictiveBackGestureEnabled": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "09953d4e-9d37-4353-b91d-1df3e0acc789"
+      }
     }
   }
 }
