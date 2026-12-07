@@ -20,6 +20,7 @@ import {
   validateSignUpForm,
 } from "../../../lib/authValidation";
 import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+import { socialProviderImages } from "../../../lib/socialProviderImages";
 import AuthBackButton from "./AuthBackButton";
 
 export default function SignUp() {
@@ -344,21 +345,33 @@ export default function SignUp() {
               onPress={() => handleSocialLogin("Google")}
               disabled={loading}
             >
-              <Ionicons name="logo-google" size={24} color="#DB4437" />
+              <Image
+                source={{ uri: socialProviderImages.google }}
+                style={{ width: 24, height: 24, tintColor: "#DB4437" }}
+                resizeMode="contain"
+              />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Apple")}
               disabled={loading}
             >
-              <Ionicons name="logo-apple" size={24} color="#000" />
+              <Image
+                source={{ uri: socialProviderImages.apple }}
+                style={{ width: 24, height: 24, tintColor: "#000000" }}
+                resizeMode="contain"
+              />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Facebook")}
               disabled={loading}
             >
-              <Ionicons name="logo-facebook" size={24} color="#1877F2" />
+              <Image
+                source={{ uri: socialProviderImages.facebook }}
+                style={{ width: 24, height: 24, tintColor: "#1877F2" }}
+                resizeMode="contain"
+              />
             </TouchableOpacity>
           </View>
 

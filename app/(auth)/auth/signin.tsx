@@ -30,6 +30,7 @@ import {
   validateSignInForm,
 } from "../../../lib/authValidation";
 import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+import { socialProviderImages } from "../../../lib/socialProviderImages";
 import AuthBackButton from "./AuthBackButton";
 
 export default function SignIn() {
@@ -170,6 +171,7 @@ export default function SignIn() {
   };
 
   const styles = getResponsiveStyles(screenData);
+  const socialIconSize = screenData.width >= 768 ? 28 : 24;
 
   if (!selectedRole) return null;
 
@@ -269,21 +271,45 @@ export default function SignIn() {
               onPress={() => handleSocialLogin("Google")}
               disabled={loading}
             >
-              <Ionicons name="logo-google" size={screenData.width >= 768 ? 28 : 24} color="#DB4437" />
+              <Image
+                source={{ uri: socialProviderImages.google }}
+                style={{
+                  width: socialIconSize,
+                  height: socialIconSize,
+                  tintColor: "#DB4437",
+                }}
+                resizeMode="contain"
+              />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Apple")}
               disabled={loading}
             >
-              <Ionicons name="logo-apple" size={screenData.width >= 768 ? 28 : 24} color="#000" />
+              <Image
+                source={{ uri: socialProviderImages.apple }}
+                style={{
+                  width: socialIconSize,
+                  height: socialIconSize,
+                  tintColor: "#000000",
+                }}
+                resizeMode="contain"
+              />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Facebook")}
               disabled={loading}
             >
-              <Ionicons name="logo-facebook" size={screenData.width >= 768 ? 28 : 24} color="#1877F2" />
+              <Image
+                source={{ uri: socialProviderImages.facebook }}
+                style={{
+                  width: socialIconSize,
+                  height: socialIconSize,
+                  tintColor: "#1877F2",
+                }}
+                resizeMode="contain"
+              />
             </TouchableOpacity>
           </View>
 
