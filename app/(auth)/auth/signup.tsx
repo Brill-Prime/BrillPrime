@@ -20,6 +20,7 @@ import {
   validateSignUpForm,
 } from "../../../lib/authValidation";
 import { logAuthError, mapAuthError } from "../../../lib/authErrors";
+import AuthBackButton from "./AuthBackButton";
 
 export default function SignUp() {
   const router = useRouter();
@@ -194,6 +195,7 @@ export default function SignUp() {
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
+      <AuthBackButton />
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.content}>
           {/* Logo and Title */}
