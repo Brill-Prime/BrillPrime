@@ -4,6 +4,10 @@ import {
   validateSignInForm,
   validateSignUpForm,
 } from '../lib/authValidation';
+import {
+  normalizeSupabaseAnonKey,
+  normalizeSupabaseUrl,
+} from '../lib/supabaseConfig';
 
 describe('startup route guard', () => {
   it('shows onboarding for a fresh install', () => {
@@ -107,6 +111,24 @@ describe('auth form validation', () => {
     expect(validateSignUpForm({ ...validSignUp, confirmPassword: 'different' })).toBe(
       'Passwords do not match',
     );
+  });
+
+  describe('Supabase public configuration normalization', () => {
+    it('accepts a quoted HTTPS URL and trims its trailing slash', () => {
+      expect(normalizeSupabaseUrl(' "https://project.supabase.co/" ')).toBe(
+        'https://project.supabase.co',
+      );
+    });
+
+    it('rejects invalid URLs and non-local insecure URLs', () => {
+      expect(normalizeSupabaseUrl('not-a-url')).toBeNull();
+      expect(normalizeSupabaseUrl('http://project.supabase.co')).toBeNull();
+    });
+
+    it('trims whitespace and surrounding quotes from the anonymous key', () => {
+      expect(normalizeSupabaseAnonKey(' "public-key" ')).toBe('public-key');
+      expect(normalizeSupabaseAnonKey('  ')).toBeNull();
+    });
   });
 
   it('validates sign-in credentials and password-reset email', () => {
