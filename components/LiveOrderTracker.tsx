@@ -10,7 +10,7 @@ import {
   Linking,
   ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from './SafeIonicons';
 import { useRouter } from 'expo-router';
 import MapView, { PROVIDER_GOOGLE, Marker } from './Map';
 import CommunicationModal from './CommunicationModal';

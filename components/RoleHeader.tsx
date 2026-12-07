@@ -5,7 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from './SafeIonicons';
 import { roleManagementService } from '../services/roleManagementService';
 import RoleSwitcher from './RoleSwitcher';
 import { theme } from '../config/theme';

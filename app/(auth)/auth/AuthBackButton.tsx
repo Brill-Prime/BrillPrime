@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { BackHandler, Platform, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import BackArrowIcon from '../../../components/BackArrowIcon';
 
 export default function AuthBackButton() {
   const router = useRouter();
@@ -23,7 +23,7 @@ export default function AuthBackButton() {
       style={styles.button}
       hitSlop={8}
     >
-      <Ionicons name="arrow-back" size={24} color="#0B1A51" />
+      <BackArrowIcon size={24} color="#0B1A51" />
     </TouchableOpacity>
   );
 }

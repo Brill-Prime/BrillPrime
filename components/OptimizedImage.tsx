@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { Image, ImageProps, View, ActivityIndicator, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from './SafeIonicons';
 
 interface OptimizedImageProps extends ImageProps {
   fallback?: boolean;

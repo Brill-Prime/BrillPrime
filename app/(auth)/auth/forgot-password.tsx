@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Image, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import Ionicons from "../../../components/SafeIonicons";
 import AlertModal from "../../../components/AlertModal";
 import { supabase } from "../../../lib/supabase";
 import { MAX_AUTH_EMAIL_LENGTH, normalizeEmail, validateEmail } from "../../../lib/authValidation";

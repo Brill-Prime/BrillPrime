@@ -1,7 +1,7 @@
 
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Platform } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from './SafeIonicons';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useRouter } from 'expo-router';
 

@@ -12,7 +12,7 @@ import {
   Share,
   Clipboard,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from './SafeIonicons';
 import { useAlert } from './AlertProvider';
 import * as Sharing from 'expo-sharing';
 import ViewShot from 'react-native-view-shot';

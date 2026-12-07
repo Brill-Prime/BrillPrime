@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Image, ScrollView, Linking as NativeLinking } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ExpoLinking from "expo-linking";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import Ionicons from "../../../components/SafeIonicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAlert } from "../../../components/AlertProvider";
 import AlertModal from "../../../components/AlertModal";

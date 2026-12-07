@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import Ionicons from "../../../components/SafeIonicons";
 import * as ExpoLinking from "expo-linking";
 import { useAlert } from "../../../components/AlertProvider";
 import EmailIcon from '../../../components/EmailIcon';

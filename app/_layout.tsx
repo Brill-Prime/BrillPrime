@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useFonts } from 'expo-font';
+import * as Font from 'expo-font';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { typography } from '../constants/theme';
-import { FontAvailabilityContext } from '../lib/fontAvailability';
+import {
+  FontAvailabilityContext,
+  IconFontAvailabilityContext,
+} from '../lib/fontAvailability';
 import { LaunchStatusContext } from '../lib/launchStatus';
 import { getOnboardingCompleted } from '../lib/onboardingStorage';
 import { AuthStatusProvider, useAuthStatus } from '../lib/authStatus';
@@ -15,43 +18,115 @@ import { getGuardRedirect } from '../lib/routeGuard';
 import { AlertProvider } from '../components/AlertProvider';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {
-  console.warn('Unable to keep the native splash screen visible.', error);
+  if (__DEV__) {
+    console.warn('Unable to keep the native splash screen visible.', error);
+  }
 });
 
+const FONT_LOAD_TIMEOUT_MS = 15000;
+
+const brandFontSources = {
+  [typography.fontFamily.regular]: require('../assets/fonts/Montserrat-Regular.ttf'),
+  [typography.fontFamily.medium]: require('../assets/fonts/Montserrat-Medium.ttf'),
+  [typography.fontFamily.semiBold]: require('../assets/fonts/Montserrat-SemiBold.ttf'),
+  [typography.fontFamily.bold]: require('../assets/fonts/Montserrat-Bold.ttf'),
+};
+
+async function loadFontSafely(
+  name: string,
+  load: () => Promise<void>,
+): Promise<boolean> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    await Promise.race([
+      load(),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error(`${name} font loading timed out.`)),
+          FONT_LOAD_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    return true;
+  } catch (error: unknown) {
+    if (__DEV__) {
+      console.warn(`Unable to load ${name} font.`, error);
+    }
+    return false;
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    [typography.fontFamily.regular]: require('../assets/fonts/Montserrat-Regular.ttf'),
-    [typography.fontFamily.medium]: require('../assets/fonts/Montserrat-Medium.ttf'),
-    [typography.fontFamily.semiBold]: require('../assets/fonts/Montserrat-SemiBold.ttf'),
-    [typography.fontFamily.bold]: require('../assets/fonts/Montserrat-Bold.ttf'),
-    ...Ionicons.font,
-  });
+  const [brandFontsLoaded, setBrandFontsLoaded] = useState(false);
+  const [iconFontLoaded, setIconFontLoaded] = useState(false);
+  const [fontLoadsSettled, setFontLoadsSettled] = useState(false);
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (fontError) {
-      console.warn('Brand fonts failed to load; using system fonts.', fontError);
-    }
-  }, [fontError]);
+    let active = true;
+
+    const loadFonts = async () => {
+      const brandFontsPromise = Promise.all(
+        Object.entries(brandFontSources).map(([name, source]) =>
+          loadFontSafely(name, () => Font.loadAsync(name, source)),
+        ),
+      );
+      const iconFontPromise = loadFontSafely('Ionicons', () =>
+        Font.loadAsync(Ionicons.font),
+      );
+      const [brandFontResults, iconFontResult] = await Promise.all([
+        brandFontsPromise,
+        iconFontPromise,
+      ]);
+
+      if (active) {
+        setBrandFontsLoaded(brandFontResults.every(Boolean));
+        setIconFontLoaded(iconFontResult);
+        setFontLoadsSettled(true);
+      }
+    };
+
+    void loadFonts().catch((error: unknown) => {
+      if (__DEV__) {
+        console.warn('Font initialization failed.', error);
+      }
+      if (active) {
+        setBrandFontsLoaded(false);
+        setIconFontLoaded(false);
+        setFontLoadsSettled(true);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     void getOnboardingCompleted().then(setOnboardingCompleted);
   }, []);
 
   return (
-    <FontAvailabilityContext.Provider value={fontsLoaded}>
-      <LaunchStatusContext.Provider value={{ onboardingCompleted, setOnboardingCompleted }}>
-        <AuthStatusProvider>
-          <AlertProvider>
-            <SafeAreaProvider>
-              <AppNavigator
-                fontsReady={fontsLoaded || Boolean(fontError)}
-                onboardingCompleted={onboardingCompleted}
-              />
-            </SafeAreaProvider>
-          </AlertProvider>
-        </AuthStatusProvider>
-      </LaunchStatusContext.Provider>
+    <FontAvailabilityContext.Provider value={brandFontsLoaded}>
+      <IconFontAvailabilityContext.Provider value={iconFontLoaded}>
+        <LaunchStatusContext.Provider value={{ onboardingCompleted, setOnboardingCompleted }}>
+          <AuthStatusProvider>
+            <AlertProvider>
+              <SafeAreaProvider>
+                <AppNavigator
+                  fontsReady={fontLoadsSettled}
+                  onboardingCompleted={onboardingCompleted}
+                />
+              </SafeAreaProvider>
+            </AlertProvider>
+          </AuthStatusProvider>
+        </LaunchStatusContext.Provider>
+      </IconFontAvailabilityContext.Provider>
     </FontAvailabilityContext.Provider>
   );
 }
@@ -92,7 +167,9 @@ function AppNavigator({
     }
 
     void SplashScreen.hideAsync().catch((error: unknown) => {
-      console.warn('Unable to hide the native splash screen.', error);
+      if (__DEV__) {
+        console.warn('Unable to hide the native splash screen.', error);
+      }
     });
   }, [appReady, profileReady, redirect]);
 
