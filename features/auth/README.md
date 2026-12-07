@@ -15,13 +15,22 @@ The Expo Router screens remain at their existing paths and retain their current 
 
 ## Dependencies and flow
 
-- `lib/supabase.ts` creates the Supabase client from `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`, normalized by `lib/supabaseConfig.ts`. It configures AsyncStorage-backed session persistence and token refresh.
+- `lib/supabase.ts` creates the Supabase client from `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`, normalized by `lib/supabaseConfig.ts`. It configures AsyncStorage-backed session persistence. `AuthStatusProvider` starts and stops token refresh with React Native app foreground/background transitions.
 - The client uses Supabase Auth password signup/sign-in, OAuth for Google/Apple/Facebook, password reset, verification resend, session restoration, and deep-link code/OTP exchange. `expo-linking` handles inbound links; `expo-web-browser` runs OAuth in an auth session and returns to the same callback URI.
-- Auth profile operations read `public.profiles` (`id`, `role`, `verification_status`). The schema, trigger, RLS, and role/status constraints are defined in `supabase/migrations/20261207000000_auth_profiles.sql`.
+- Auth profile operations read `public.profiles` (`id`, `role`, `verification_status`). The schema, trigger, RLS, and role/status constraints are defined in `supabase/migrations/20261207000000_auth_profiles.sql`; server-side signup metadata validation is in `supabase/migrations/20261207001000_auth_profile_metadata_validation.sql`.
 - Role assignment for `consumer`, `merchant`, and `driver` invokes the `complete-signup` Edge Function at `supabase/functions/complete-signup/index.ts`. The function validates the signed-in user and sets an initial role; it does not approve merchant or driver verification.
 - `AuthStatusProvider` is mounted by the root layout. The root layout and `app/index.tsx` consume auth state and the role guard. `lib/launchStatus.ts` and `lib/onboardingStorage.ts` remain the onboarding dependencies used for initial navigation.
 - Screens continue to depend on shared presentation components: `AlertProvider`/`AlertModal`, `EmailIcon`, `LockIcon`, `BackArrowIcon`, `SafeIonicons`, and the bundled social provider images. Global theme/font availability is provided by the app root; the auth screens retain their existing styles.
 - OAuth callbacks use the app scheme declared in `app.json` (`brillprime`). The matching redirect pattern must be allow-listed in Supabase Auth URL Configuration, and each provider must be enabled with valid provider credentials and the Supabase callback URL configured at that provider. These dashboard settings are not stored in this repository.
+- Auth errors shown to users are mapped to safe messages, and development logs include only the mapped category rather than raw Supabase errors.
+- Sign-out requests local-scope revocation and clears auth-related cached role/signup data. If the device is offline, Supabase removes the local session before the remote revocation request; the remote refresh token may remain valid until it can be revoked or expires.
+
+## Known limitations
+
+- Signup verification currently uses an email link; there is no OTP-entry UI or client-side resend cooldown. Email templates and OTP expiry are configured in the Supabase dashboard, not this repository.
+- Password reset can request an email and the auth provider can consume recovery links, but there is no set-new-password screen or password-update flow. The recovery redirect and allowed Supabase Redirect URLs still require live dashboard verification.
+- The startup route guard checks session and database role presence, but merchant/driver verification gating and role-specific route destinations are not implemented in the current app route tree. `app/(app)/app-entry.tsx` is still a placeholder.
+- Supabase sessions remain in plain AsyncStorage. This is not encrypted storage; migrate to Expo SecureStore only after resolving platform size/availability tradeoffs and validating session persistence on supported targets.
 
 ## Separation changes
 
