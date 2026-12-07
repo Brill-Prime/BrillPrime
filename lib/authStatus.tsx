@@ -12,6 +12,7 @@ import React, {
 import type { Session } from '@supabase/supabase-js';
 
 import { isUserRole, type UserRole } from './routeGuard';
+import { logAuthError, mapAuthError } from './authErrors';
 import { supabase } from './supabase';
 
 export type VerificationStatus = 'not_required' | 'pending' | 'approved';
@@ -93,8 +94,8 @@ async function consumeAuthRedirect(url: string): Promise<void> {
 }
 
 export function AuthStatusProvider({ children }: { children: ReactNode }) {
-  const [initialized, setInitialized] = useState(false);
-  const [profileReady, setProfileReady] = useState(false);
+  const [initialized, setInitialized] = useState(!supabase);
+  const [profileReady, setProfileReady] = useState(!supabase);
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
   const [verificationStatus, setVerificationStatus] =
@@ -146,7 +147,7 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       try {
         await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
       } catch (storageError) {
-        console.warn('Unable to clear the pending signup role.', storageError);
+        logAuthError('Unable to clear the pending signup role', storageError);
       }
     }
 
@@ -179,11 +180,8 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       } catch (profileError) {
         setRole(null);
         setVerificationStatus(null);
-        setError(
-          profileError instanceof Error
-            ? profileError.message
-            : 'Unable to load your profile. Please try again.',
-        );
+        logAuthError('Unable to load auth profile', profileError);
+        setError(mapAuthError(profileError).message);
         if (propagateProfileError) {
           throw profileError;
         }
@@ -236,8 +234,6 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) {
-      setProfileReady(true);
-      setInitialized(true);
       return;
     }
 
@@ -259,7 +255,8 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (sessionError) {
-          setError(sessionError.message);
+          logAuthError('Unable to restore session', sessionError);
+          setError(mapAuthError(sessionError).message);
           setProfileReady(true);
           setInitialized(true);
           return;
@@ -268,11 +265,8 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
       })
       .catch((sessionError: unknown) => {
         if (active) {
-          setError(
-            sessionError instanceof Error
-              ? sessionError.message
-              : 'Unable to restore your session.',
-          );
+          logAuthError('Unable to restore session', sessionError);
+          setError(mapAuthError(sessionError).message);
           setProfileReady(true);
           setInitialized(true);
         }
@@ -280,11 +274,8 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
 
     const handleUrl = (url: string) => {
       void consumeAuthRedirect(url).catch((redirectError: unknown) => {
-        setError(
-          redirectError instanceof Error
-            ? redirectError.message
-            : 'Unable to complete authentication.',
-        );
+        logAuthError('Unable to complete authentication redirect', redirectError);
+        setError(mapAuthError(redirectError).message);
       });
     };
     const linkingSubscription = Linking.addEventListener('url', ({ url }) => handleUrl(url));
@@ -295,11 +286,8 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch((linkError: unknown) => {
-        setError(
-          linkError instanceof Error
-            ? linkError.message
-            : 'Unable to open the authentication link.',
-        );
+        logAuthError('Unable to open authentication link', linkError);
+        setError(mapAuthError(linkError).message);
       });
 
     return () => {

@@ -1,5 +1,6 @@
 import { getGuardDestination, getGuardRedirect } from '../lib/routeGuard';
 import {
+  normalizeEmail,
   validateEmail,
   validateSignInForm,
   validateSignUpForm,
@@ -8,6 +9,7 @@ import {
   normalizeSupabaseAnonKey,
   normalizeSupabaseUrl,
 } from '../lib/supabaseConfig';
+import { mapAuthError } from '../lib/authErrors';
 
 describe('startup route guard', () => {
   it('shows onboarding for a fresh install', () => {
@@ -85,6 +87,27 @@ describe('startup route guard', () => {
   });
 });
 
+describe('auth error mapping', () => {
+  it.each([
+    [{ code: 'invalid_credentials' }, 'invalid_credentials'],
+    [{ code: 'user_already_exists' }, 'already_registered'],
+    [{ code: 'weak_password' }, 'weak_password'],
+    [{ code: 'email_address_invalid' }, 'invalid_email'],
+    [{ name: 'AuthRetryableFetchError', message: 'fetch failed' }, 'network'],
+    [{ message: 'Request timed out' }, 'timeout'],
+    [{ status: 503, message: 'temporary failure' }, 'server'],
+    [{ message: 'sensitive internal implementation detail' }, 'unknown'],
+  ] as const)('maps failures to safe category %s', (error, category) => {
+    expect(mapAuthError(error).category).toBe(category);
+  });
+
+  it('never exposes raw server error text in the user-facing message', () => {
+    const failure = mapAuthError({ status: 503, message: 'postgres password=secret' });
+    expect(failure.message).not.toContain('postgres');
+    expect(failure.message).not.toContain('secret');
+  });
+});
+
 describe('auth form validation', () => {
   const validSignUp = {
     fullName: 'Taylor Example',
@@ -113,24 +136,37 @@ describe('auth form validation', () => {
     );
   });
 
-  describe('Supabase public configuration normalization', () => {
-    it('accepts a quoted HTTPS URL and trims its trailing slash', () => {
-      expect(normalizeSupabaseUrl(' "https://project.supabase.co/" ')).toBe(
-        'https://project.supabase.co',
-      );
-    });
+  it('normalizes email casing and whitespace and rejects input beyond limits', () => {
+    expect(normalizeEmail('  Taylor@Example.com ')).toBe('taylor@example.com');
+    expect(validateSignInForm('  Taylor@Example.com ', 'password')).toBeNull();
+    expect(validateSignUpForm({ ...validSignUp, fullName: 'x'.repeat(101) })).toBe(
+      'Your name must be 100 characters or fewer',
+    );
+    expect(validateSignInForm('taylor@example.com', 'x'.repeat(129))).toBe(
+      'Password must be 128 characters or fewer',
+    );
+  });
+});
 
-    it('rejects invalid URLs and non-local insecure URLs', () => {
-      expect(normalizeSupabaseUrl('not-a-url')).toBeNull();
-      expect(normalizeSupabaseUrl('http://project.supabase.co')).toBeNull();
-    });
-
-    it('trims whitespace and surrounding quotes from the anonymous key', () => {
-      expect(normalizeSupabaseAnonKey(' "public-key" ')).toBe('public-key');
-      expect(normalizeSupabaseAnonKey('  ')).toBeNull();
-    });
+describe('Supabase public configuration normalization', () => {
+  it('accepts a quoted HTTPS URL and trims its trailing slash', () => {
+    expect(normalizeSupabaseUrl(' "https://project.supabase.co/" ')).toBe(
+      'https://project.supabase.co',
+    );
   });
 
+  it('rejects invalid URLs and non-local insecure URLs', () => {
+    expect(normalizeSupabaseUrl('not-a-url')).toBeNull();
+    expect(normalizeSupabaseUrl('http://project.supabase.co')).toBeNull();
+  });
+
+  it('trims whitespace and surrounding quotes from the anonymous key', () => {
+    expect(normalizeSupabaseAnonKey(' "public-key" ')).toBe('public-key');
+    expect(normalizeSupabaseAnonKey('  ')).toBeNull();
+  });
+});
+
+describe('auth form validation', () => {
   it('validates sign-in credentials and password-reset email', () => {
     expect(validateSignInForm('taylor@example.com', 'password')).toBeNull();
     expect(validateSignInForm('invalid', 'password')).toBe(

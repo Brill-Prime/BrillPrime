@@ -5,6 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStatus } from '../../../lib/authStatus';
 import { isUserRole, type UserRole } from '../../../lib/routeGuard';
+import { logAuthError, mapAuthError } from '../../../lib/authErrors';
+import { normalizeEmail } from '../../../lib/authValidation';
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
@@ -25,7 +27,7 @@ export default function VerifyEmailScreen() {
         setRequestedRole(isUserRole(pending?.role) ? pending.role : null);
       })
       .catch((error: unknown) => {
-        console.error('Unable to load pending verification:', error);
+        logAuthError('Unable to load pending verification', error);
         Alert.alert('Error', 'Unable to load your verification details. Please sign up again.');
       });
   }, [router, session]);
@@ -40,7 +42,12 @@ export default function VerifyEmailScreen() {
     try {
       const { data, error } = await supabase.auth.getSession();
       if (error || !data.session) {
-        Alert.alert('Not verified yet', error?.message || 'Open the verification link in your email, then try again.');
+        Alert.alert(
+          'Not verified yet',
+          error
+            ? mapAuthError(error).message
+            : 'Open the verification link in your email, then try again.',
+        );
         return;
       }
 
@@ -50,10 +57,12 @@ export default function VerifyEmailScreen() {
         .select('role')
         .eq('id', data.session.user.id)
         .single();
-      if (profileError || !isUserRole(profile.role)) {
+      if (profileError || !isUserRole(profile?.role)) {
         Alert.alert(
           'Verification failed',
-          profileError?.message || 'Your account role could not be loaded. Please try again.',
+          profileError
+            ? mapAuthError(profileError).message
+            : 'Your account role could not be loaded. Please try again.',
         );
         return;
       }
@@ -63,8 +72,8 @@ export default function VerifyEmailScreen() {
       await AsyncStorage.removeItem('tempUserRole');
       router.replace('/app-entry');
     } catch (error: unknown) {
-      console.error('Email verification check failed:', error);
-      Alert.alert('Verification failed', error instanceof Error ? error.message : 'Please try again.');
+      logAuthError('Email verification check failed', error);
+      Alert.alert('Verification failed', mapAuthError(error).message);
     } finally {
       setIsLoading(false);
     }
@@ -78,16 +87,19 @@ export default function VerifyEmailScreen() {
 
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.resend({ type: 'signup', email });
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: normalizeEmail(email),
+      });
       Alert.alert(
         error ? 'Unable to send link' : 'Link sent',
         !error
           ? `A new verification link was sent to ${email}.`
-          : error.message || 'Please try again.',
+          : mapAuthError(error).message,
       );
     } catch (error: unknown) {
-      console.error('Unable to resend verification email:', error);
-      Alert.alert('Unable to send link', error instanceof Error ? error.message : 'Please try again.');
+      logAuthError('Unable to resend verification email', error);
+      Alert.alert('Unable to send link', mapAuthError(error).message);
     } finally {
       setIsLoading(false);
     }

@@ -11,7 +11,15 @@ import LockIcon from '../../../components/LockIcon';
 import { supabase } from "../../../lib/supabase";
 import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
 import { isUserRole } from "../../../lib/routeGuard";
-import { validateSignUpForm } from "../../../lib/authValidation";
+import {
+  MAX_AUTH_EMAIL_LENGTH,
+  MAX_AUTH_NAME_LENGTH,
+  MAX_AUTH_PASSWORD_LENGTH,
+  MAX_AUTH_PHONE_LENGTH,
+  normalizeEmail,
+  validateSignUpForm,
+} from "../../../lib/authValidation";
+import { logAuthError, mapAuthError } from "../../../lib/authErrors";
 
 export default function SignUp() {
   const router = useRouter();
@@ -66,7 +74,7 @@ export default function SignUp() {
     try {
       await AsyncStorage.setItem(PENDING_AUTH_ROLE_KEY, selectedRole);
       const { data, error: signUpError } = await supabase.auth.signUp({
-        email: formData.email.trim(),
+        email: normalizeEmail(formData.email),
         password: formData.password,
         options: {
           emailRedirectTo: ExpoLinking.createURL("auth/verify-email"),
@@ -79,27 +87,38 @@ export default function SignUp() {
 
       if (signUpError) {
         await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
-        const errorMessage = signUpError.message || "Registration failed";
-        if (errorMessage.toLowerCase().includes("already registered")) {
+        const failure = mapAuthError(signUpError);
+        if (failure.category === 'already_registered') {
           showConfirmDialog(
-            "Account Exists",
-            "An account with this email already exists. Would you like to sign in instead?",
+            failure.title,
+            failure.message,
             () => router.push({ pathname: "/auth/signin", params: { role: selectedRole } }),
           );
         } else {
-          showError("Sign Up Failed", errorMessage);
+          showError(failure.title, failure.message);
         }
+        return;
+      }
+
+      if (data.user?.identities?.length === 0) {
+        await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
+        const failure = mapAuthError({ code: 'user_already_exists' });
+        showConfirmDialog(
+          failure.title,
+          failure.message,
+          () => router.push({ pathname: "/auth/signin", params: { role: selectedRole } }),
+        );
         return;
       }
 
       await AsyncStorage.multiSet([
         ["pendingUserData", JSON.stringify({
-          email: formData.email.trim(),
+          email: normalizeEmail(formData.email),
           fullName: formData.fullName.trim(),
           role: selectedRole,
           phone: formData.phone.trim(),
         })],
-        ["tempUserEmail", formData.email.trim()],
+        ["tempUserEmail", normalizeEmail(formData.email)],
         ["tempUserRole", selectedRole],
       ]);
 
@@ -120,16 +139,9 @@ export default function SignUp() {
         setShowOtpModal(true);
       }
     } catch (error) {
-      console.error("Error signing up:", error);
-      const errorMessage =
-        error instanceof Error ? error.message : "Sign up failed. Please try again.";
-      showError(
-        errorMessage.toLowerCase().includes("network") ||
-          errorMessage.toLowerCase().includes("fetch")
-          ? "Connection Error"
-          : "Sign Up Failed",
-        errorMessage,
-      );
+      logAuthError('Sign up failed', error);
+      const failure = mapAuthError(error);
+      showError(failure.title, failure.message);
     } finally {
       setLoading(false);
     }
@@ -166,12 +178,10 @@ export default function SignUp() {
       }
       await NativeLinking.openURL(data.url);
     } catch (error) {
-      console.error(`${provider} sign-up error:`, error);
+      logAuthError(`${provider} sign-up failed`, error);
       await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
-      showError(
-        "Sign Up Failed",
-        error instanceof Error ? error.message : `${provider} sign-up failed. Please try again.`,
-      );
+      const failure = mapAuthError(error);
+      showError(failure.title, failure.message);
     } finally {
       setLoading(false);
     }
@@ -204,6 +214,7 @@ export default function SignUp() {
                 style={styles.input}
                 value={formData.fullName}
                 onChangeText={(value) => handleInputChange("fullName", value)}
+                maxLength={MAX_AUTH_NAME_LENGTH}
                 placeholder="Full Name"
                 placeholderTextColor="#9CA3AF"
               />
@@ -222,6 +233,8 @@ export default function SignUp() {
                 placeholderTextColor="#9CA3AF"
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={MAX_AUTH_EMAIL_LENGTH}
               />
             </View>
           </View>
@@ -237,7 +250,7 @@ export default function SignUp() {
                 placeholder="Phone number"
                 placeholderTextColor="#9CA3AF"
                 keyboardType="phone-pad"
-                maxLength={11}
+                maxLength={MAX_AUTH_PHONE_LENGTH}
               />
             </View>
           </View>
@@ -253,6 +266,7 @@ export default function SignUp() {
                 placeholder="Password"
                 placeholderTextColor="#9CA3AF"
                 secureTextEntry={!showPassword}
+                maxLength={MAX_AUTH_PASSWORD_LENGTH}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(!showPassword)}
@@ -278,6 +292,7 @@ export default function SignUp() {
                 placeholder="Confirm Password"
                 placeholderTextColor="#9CA3AF"
                 secureTextEntry={!showConfirmPassword}
+                maxLength={MAX_AUTH_PASSWORD_LENGTH}
               />
               <TouchableOpacity
                 onPress={() => setShowConfirmPassword(!showConfirmPassword)}
@@ -325,18 +340,21 @@ export default function SignUp() {
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Google")}
+              disabled={loading}
             >
               <Ionicons name="logo-google" size={24} color="#DB4437" />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Apple")}
+              disabled={loading}
             >
               <Ionicons name="logo-apple" size={24} color="#000" />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Facebook")}
+              disabled={loading}
             >
               <Ionicons name="logo-facebook" size={24} color="#1877F2" />
             </TouchableOpacity>

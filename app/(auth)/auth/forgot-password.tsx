@@ -4,8 +4,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import AlertModal from "../../../components/AlertModal";
 import { supabase } from "../../../lib/supabase";
-import { validateEmail } from "../../../lib/authValidation";
+import { MAX_AUTH_EMAIL_LENGTH, normalizeEmail, validateEmail } from "../../../lib/authValidation";
 import { isUserRole } from "../../../lib/routeGuard";
+import { logAuthError, mapAuthError } from "../../../lib/authErrors";
 
 export default function ForgotPassword() {
   const router = useRouter();
@@ -41,16 +42,17 @@ export default function ForgotPassword() {
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizeEmail(email));
       if (error) {
-        setErrorMessage(error.message || 'Failed to send reset link. Please try again.');
+        const failure = mapAuthError(error);
+        setErrorMessage(failure.message);
         setShowErrorModal(true);
         return;
       }
       setShowSuccessModal(true);
     } catch (error: unknown) {
-      console.error('Password reset error:', error);
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to send reset link. Please try again.');
+      logAuthError('Password reset failed', error);
+      setErrorMessage(mapAuthError(error).message);
       setShowErrorModal(true);
     } finally {
       setIsLoading(false);
@@ -93,6 +95,8 @@ export default function ForgotPassword() {
                 placeholderTextColor="#9CA3AF"
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={MAX_AUTH_EMAIL_LENGTH}
                 editable={!isLoading}
               />
             </View>

@@ -18,6 +18,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
 import { supabase } from "../../../lib/supabase";
 import type { UserRole } from "../../../lib/routeGuard";
+import { logAuthError, mapAuthError } from "../../../lib/authErrors";
 
 
 interface Styles {
@@ -68,20 +69,21 @@ export default function RoleSelection() {
         try {
           await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
         } catch (storageError) {
-          console.warn('Unable to clear the pending signup role.', storageError);
+          logAuthError('Unable to clear the pending signup role', storageError);
         }
         await refreshProfile();
         router.replace('/app-entry');
       } catch (error) {
-        console.error('Unable to complete signup:', error);
+        logAuthError('Unable to complete signup', error);
         try {
           await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
         } catch (storageError) {
-          console.warn('Unable to clear the pending signup role.', storageError);
+          logAuthError('Unable to clear the pending signup role', storageError);
         }
+        const failure = mapAuthError(error);
         Alert.alert(
-          'Unable to continue',
-          error instanceof Error ? error.message : 'Please try again.',
+          failure.title,
+          failure.message,
         );
       } finally {
         setCompletingSignup(false);

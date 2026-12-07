@@ -23,13 +23,19 @@ import LockIcon from '../../../components/LockIcon';
 import { supabase } from "../../../lib/supabase";
 import { PENDING_AUTH_ROLE_KEY, useAuthStatus } from "../../../lib/authStatus";
 import { isUserRole } from "../../../lib/routeGuard";
-import { validateSignInForm } from "../../../lib/authValidation";
+import {
+  MAX_AUTH_EMAIL_LENGTH,
+  MAX_AUTH_PASSWORD_LENGTH,
+  normalizeEmail,
+  validateSignInForm,
+} from "../../../lib/authValidation";
+import { logAuthError, mapAuthError } from "../../../lib/authErrors";
 
 export default function SignIn() {
   const router = useRouter();
   const { role: roleParam } = useLocalSearchParams<{ role?: string }>();
   const selectedRole = isUserRole(roleParam) ? roleParam : null;
-  const { showError, showConfirmDialog } = useAlert();
+  const { showError } = useAlert();
   const { refreshAuthState, error: authStateError } = useAuthStatus();
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
@@ -82,7 +88,7 @@ export default function SignIn() {
     setLoading(true);
     try {
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email: formData.email.trim(),
+        email: normalizeEmail(formData.email),
         password: formData.password,
       });
 
@@ -107,38 +113,13 @@ export default function SignIn() {
       await refreshAuthState();
       router.replace("/app-entry");
     } catch (error: unknown) {
-      console.error("Error signing in:", error);
-
-      const errorMessage =
-        error instanceof Error ? error.message : "An unknown error occurred";
-      const normalizedMessage = errorMessage.toLowerCase();
-
-      if (normalizedMessage.includes("email not confirmed")) {
+      logAuthError('Sign in failed', error);
+      const failure = mapAuthError(error);
+      if (failure.category === 'email_not_confirmed') {
         router.replace("/auth/verify-email");
-      } else if (
-        normalizedMessage.includes("invalid login credentials") ||
-        normalizedMessage.includes("invalid email or password")
-      ) {
-        const message = "Invalid email or password. Please check your credentials and try again.";
-        showError("Sign In Failed", message);
-        setError(message);
-      } else if (
-        normalizedMessage.includes("network") ||
-        normalizedMessage.includes("connection") ||
-        normalizedMessage.includes("fetch")
-      ) {
-        const message = "Please check your internet connection and try again.";
-        showError("Network Error", message);
-        setError(message);
-      } else if (normalizedMessage.includes("user not found")) {
-        showConfirmDialog(
-          "Account Not Found",
-          "No account found with this email. Would you like to sign up?",
-          () => router.push({ pathname: "/auth/signup", params: { role: selectedRole } }),
-        );
       } else {
-        showError("Sign In Failed", errorMessage);
-        setError(errorMessage);
+        showError(failure.title, failure.message);
+        setError(failure.message);
       }
     } finally {
       setLoading(false);
@@ -178,10 +159,10 @@ export default function SignIn() {
       }
       await NativeLinking.openURL(data.url);
     } catch (error) {
-      console.error(`${provider} sign-in error:`, error);
-      const errorMsg = error instanceof Error ? error.message : `${provider} sign-in failed. Please try again.`;
+      logAuthError(`${provider} sign-in failed`, error);
       await AsyncStorage.removeItem(PENDING_AUTH_ROLE_KEY);
-      showError("Error", errorMsg);
+      const failure = mapAuthError(error);
+      showError(failure.title, failure.message);
     } finally {
       setLoading(false);
     }
@@ -220,6 +201,8 @@ export default function SignIn() {
                 placeholderTextColor="#9CA3AF"
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={MAX_AUTH_EMAIL_LENGTH}
               />
             </View>
           </View>
@@ -235,6 +218,7 @@ export default function SignIn() {
                 placeholder="Password"
                 placeholderTextColor="#9CA3AF"
                 secureTextEntry={!showPassword}
+                maxLength={MAX_AUTH_PASSWORD_LENGTH}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(!showPassword)}
@@ -281,18 +265,21 @@ export default function SignIn() {
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Google")}
+              disabled={loading}
             >
               <Ionicons name="logo-google" size={screenData.width >= 768 ? 28 : 24} color="#DB4437" />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Apple")}
+              disabled={loading}
             >
               <Ionicons name="logo-apple" size={screenData.width >= 768 ? 28 : 24} color="#000" />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.socialButton}
               onPress={() => handleSocialLogin("Facebook")}
+              disabled={loading}
             >
               <Ionicons name="logo-facebook" size={screenData.width >= 768 ? 28 : 24} color="#1877F2" />
             </TouchableOpacity>
