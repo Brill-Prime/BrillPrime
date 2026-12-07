@@ -3,11 +3,13 @@ import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { getInitialRoute } from '../lib/initialRoute';
+import { useLaunchStatus } from '../lib/launchStatus';
 
 const SPLASH_DURATION_MS = 5000;
 
 export default function IndexRoute() {
   const router = useRouter();
+  const { onboardingCompleted } = useLaunchStatus();
   const [pulseAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
@@ -33,11 +35,11 @@ export default function IndexRoute() {
 
   useEffect(() => {
     const splashTimer = setTimeout(() => {
-      router.replace(getInitialRoute());
+      router.replace(getInitialRoute(onboardingCompleted));
     }, SPLASH_DURATION_MS);
 
     return () => clearTimeout(splashTimer);
-  }, [router]);
+  }, [onboardingCompleted, router]);
 
   return (
     <View style={styles.container}>

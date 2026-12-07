@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import {
-  Alert,
   View,
   Text,
   StyleSheet,
@@ -9,16 +8,14 @@ import {
   Dimensions,
   type ScaledSize,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useLaunchStatus } from "../../lib/launchStatus";
-import { saveOnboardingCompleted } from "../../lib/onboardingStorage";
+import { colors } from "../../constants/theme";
+import { useCompleteOnboarding } from "../../lib/useCompleteOnboarding";
 
 export default function OnboardingScreen3() {
-  const router = useRouter();
-  const { setOnboardingCompleted } = useLaunchStatus();
   const [screenData, setScreenData] = useState(Dimensions.get("window"));
-  const [saving, setSaving] = useState(false);
+  const { completeOnboarding, saving } = useCompleteOnboarding();
 
   useEffect(() => {
     const subscription = Dimensions.addEventListener("change", ({ window }: { window: ScaledSize }) => {
@@ -28,37 +25,10 @@ export default function OnboardingScreen3() {
     return () => subscription?.remove();
   }, []);
 
-  const handleGetStarted = async () => {
-    if (saving) {
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const saved = await saveOnboardingCompleted();
-      if (!saved) {
-        Alert.alert(
-          "Could not save your progress",
-          "Please try again. Onboarding will be shown the next time you open the app.",
-        );
-        return;
-      }
-
-      setOnboardingCompleted(true);
-      router.dismissAll();
-      router.replace("/app-entry");
-    } catch (error) {
-      console.error("Unable to complete onboarding.", error);
-      Alert.alert("Could not save your progress", "Please try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const styles = getResponsiveStyles(screenData);
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <View style={styles.imageContainer}>
           <Image
@@ -87,7 +57,7 @@ export default function OnboardingScreen3() {
 
         <TouchableOpacity
           style={[styles.getStartedButton, saving && styles.disabledButton]}
-          onPress={() => void handleGetStarted()}
+          onPress={() => void completeOnboarding()}
           disabled={saving}
           accessibilityRole="button"
           accessibilityLabel="Get started"
@@ -97,7 +67,7 @@ export default function OnboardingScreen3() {
           </Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -142,7 +112,7 @@ const getResponsiveStyles = (screenData: ScaledSize) => {
     },
     description: {
       fontSize: isTablet ? 16 : isSmallScreen ? 13 : 14,
-      color: "rgb(136, 136, 136)",
+      color: colors.mutedText,
       textAlign: "center",
       lineHeight: isTablet ? 24 : 20,
       marginBottom: Math.max(40, height * 0.06),
@@ -172,6 +142,7 @@ const getResponsiveStyles = (screenData: ScaledSize) => {
     getStartedButton: {
       backgroundColor: "rgb(70, 130, 180)",
       borderRadius: 30,
+      minHeight: 44,
       paddingHorizontal: Math.max(24, width * 0.08),
       paddingVertical: Math.max(12, height * 0.015),
       minWidth: Math.min(width * 0.4, 160),

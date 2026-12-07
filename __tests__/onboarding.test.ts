@@ -16,8 +16,13 @@ afterEach(() => {
 });
 
 describe('initial onboarding route', () => {
-  it('always starts with onboarding while it is the active app flow', () => {
-    expect(getInitialRoute()).toBe('/onboarding/screen1');
+  it('shows onboarding when completion is false or unknown', () => {
+    expect(getInitialRoute(false)).toBe('/onboarding/screen1');
+    expect(getInitialRoute(null)).toBe('/onboarding/screen1');
+  });
+
+  it('routes returning users to the app entry', () => {
+    expect(getInitialRoute(true)).toBe('/app-entry');
   });
 });
 

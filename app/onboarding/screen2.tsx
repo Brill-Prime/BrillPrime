@@ -8,11 +8,16 @@ import {
   Dimensions,
   type ScaledSize,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+
+import { colors, typography } from "../../constants/theme";
+import { useCompleteOnboarding } from "../../lib/useCompleteOnboarding";
 
 export default function OnboardingScreen2() {
   const router = useRouter();
   const [screenData, setScreenData] = useState(Dimensions.get("window"));
+  const { completeOnboarding, saving } = useCompleteOnboarding();
 
   useEffect(() => {
     const subscription = Dimensions.addEventListener("change", ({ window }: { window: ScaledSize }) => {
@@ -63,7 +68,7 @@ export default function OnboardingScreen2() {
       },
       description: {
         fontSize: isTablet ? 16 : isSmallScreen ? 13 : 14,
-        color: "rgb(136, 136, 136)",
+        color: colors.mutedText,
         textAlign: "center",
         lineHeight: isTablet ? 24 : 20,
         marginBottom: Math.max(40, height * 0.06),
@@ -90,6 +95,16 @@ export default function OnboardingScreen2() {
         paddingHorizontal: Math.max(8, width * 0.02),
         paddingBottom: Math.max(16, height * 0.02),
       },
+      skipButton: {
+        minHeight: 44,
+        justifyContent: "center",
+        paddingHorizontal: 8,
+      },
+      skipButtonText: {
+        color: "rgb(11, 26, 81)",
+        fontSize: typography.fontSize.caption,
+        fontWeight: "600",
+      },
       nextButton: {
         width: isTablet ? 64 : 56,
         height: isTablet ? 64 : 56,
@@ -112,7 +127,7 @@ export default function OnboardingScreen2() {
   const styles = getResponsiveStyles(screenData);
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <View style={styles.imageContainer}>
           <Image
@@ -133,6 +148,16 @@ export default function OnboardingScreen2() {
       </View>
 
       <View style={styles.footer}>
+        <TouchableOpacity
+          style={styles.skipButton}
+          onPress={() => void completeOnboarding()}
+          disabled={saving}
+          accessibilityRole="button"
+          accessibilityLabel="Skip onboarding"
+        >
+          <Text style={styles.skipButtonText}>{saving ? "Please wait..." : "Skip"}</Text>
+        </TouchableOpacity>
+
         <View style={styles.pagination}>
           <View style={styles.dot} />
           <View style={[styles.dot, styles.activeDot]} />
@@ -141,6 +166,7 @@ export default function OnboardingScreen2() {
         <TouchableOpacity
           style={styles.nextButton}
           onPress={() => router.push("/onboarding/screen3")}
+          disabled={saving}
           accessibilityRole="button"
           accessibilityLabel="Continue onboarding"
         >
@@ -155,6 +181,6 @@ export default function OnboardingScreen2() {
           </Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
