@@ -10,11 +10,12 @@ import {
   Platform,
   ScrollView,
   Dimensions,
+  type ScaledSize,
   Linking as NativeLinking,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import * as ExpoLinking from "expo-linking";
 import { useAlert } from "../../../components/AlertProvider";
 import EmailIcon from '../../../components/EmailIcon';
@@ -37,9 +38,12 @@ export default function SignIn() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
+    const subscription = Dimensions.addEventListener(
+      'change',
+      ({ window }: { window: ScaledSize }) => {
       setScreenData(window);
-    });
+      },
+    );
 
     return () => subscription?.remove();
   }, []);
@@ -49,12 +53,6 @@ export default function SignIn() {
       router.replace("/auth/role-selection");
     }
   }, [router, selectedRole]);
-
-  useEffect(() => {
-    if (authStateError) {
-      setError(authStateError);
-    }
-  }, [authStateError]);
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -252,8 +250,8 @@ export default function SignIn() {
           </View>
 
           {/* Error Message Display */}
-          {error ? (
-            <Text style={styles.errorText}>{error}</Text>
+          {(error || authStateError) ? (
+            <Text style={styles.errorText}>{error || authStateError}</Text>
           ) : null}
 
           {/* Forgot Password */}

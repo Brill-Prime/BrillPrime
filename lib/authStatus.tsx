@@ -102,14 +102,15 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (currentSession: Session) => {
-    if (!supabase) {
+    const client = supabase;
+    if (!client) {
       setRole(null);
       setVerificationStatus(null);
       return;
     }
 
     const load = async () => {
-      const { data, error: profileError } = await supabase
+      const { data, error: profileError } = await client
         .from('profiles')
         .select('role, verification_status')
         .eq('id', currentSession.user.id)
@@ -130,7 +131,7 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
     if (!isUserRole(profile.role)) {
       const requestedRole = await AsyncStorage.getItem(PENDING_AUTH_ROLE_KEY);
       if (requestedRole && isUserRole(requestedRole)) {
-        const { error: completionError } = await supabase.functions.invoke(
+        const { error: completionError } = await client.functions.invoke(
           'complete-signup',
           { body: { role: requestedRole } },
         );

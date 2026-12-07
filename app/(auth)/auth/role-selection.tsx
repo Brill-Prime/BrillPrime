@@ -38,9 +38,12 @@ export default function RoleSelection() {
   const [completingSignup, setCompletingSignup] = useState(false);
 
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
+    const subscription = Dimensions.addEventListener(
+      'change',
+      ({ window }: { window: ScaledSize }) => {
       setScreenData(window);
-    });
+      },
+    );
 
     return () => subscription?.remove();
   }, []);
@@ -165,7 +168,7 @@ const getResponsiveStyles = (screenData: ScaledSize): Styles => {
     boxSizing: 'border-box' as const,
   } : {};
 
-  return StyleSheet.create<Styles>({
+  return StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: "#fff",

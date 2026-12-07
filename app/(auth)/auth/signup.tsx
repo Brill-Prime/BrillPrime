@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Image, ScrollView, Linking as NativeLinking } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ExpoLinking from "expo-linking";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAlert } from "../../../components/AlertProvider";
 import AlertModal from "../../../components/AlertModal";
@@ -372,7 +372,6 @@ export default function SignUp() {
 }
 
 const PRIMARY_COLOR = "rgb(11, 26, 81)";
-const GRAY_400 = "#9CA3AF";
 const GRAY_600 = "#6B7280";
 
 const styles = StyleSheet.create({
