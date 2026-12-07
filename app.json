@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "BrillPrime",
-    "slug": "brillprime-app",
+    "slug": "brillprime-monorepo",
     "version": "1.0.0",
     "scheme": "brillprime",
     "orientation": "portrait",
