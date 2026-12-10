@@ -122,7 +122,7 @@ export function mapAuthError(error: unknown): AuthErrorPresentation {
     return {
       category: 'weak_password',
       title: 'Choose a Stronger Password',
-      message: 'Your password does not meet the requirements. Use at least 6 characters and try again.',
+      message: 'Use at least 12 characters with uppercase, lowercase, number, and symbol.',
     };
   }
 

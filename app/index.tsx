@@ -11,7 +11,7 @@ const SPLASH_DURATION_MS = 5000;
 export default function IndexRoute() {
   const router = useRouter();
   const { onboardingCompleted } = useLaunchStatus();
-  const { session, role } = useAuthStatus();
+  const { session, role, verificationStatus } = useAuthStatus();
   const [pulseAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
@@ -42,12 +42,13 @@ export default function IndexRoute() {
           hasSession: session !== null,
           onboardingCompleted: onboardingCompleted === true,
           role,
+          verificationStatus,
         }),
       );
     }, SPLASH_DURATION_MS);
 
     return () => clearTimeout(splashTimer);
-  }, [onboardingCompleted, role, router, session]);
+  }, [onboardingCompleted, role, router, session, verificationStatus]);
 
   return (
     <View style={styles.container}>

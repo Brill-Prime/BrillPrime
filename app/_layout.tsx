@@ -140,7 +140,13 @@ function AppNavigator({
 }) {
   const router = useRouter();
   const segments = useSegments();
-  const { initialized, profileReady, session, role } = useAuthStatus();
+  const {
+    initialized,
+    profileReady,
+    session,
+    role,
+    verificationStatus,
+  } = useAuthStatus();
   const appReady = fontsReady && onboardingCompleted !== null && initialized;
   const pathSegments = segments.filter((segment) => !segment.startsWith('('));
   const currentPath = pathSegments.length > 0 ? `/${pathSegments.join('/')}` : '/';
@@ -150,6 +156,7 @@ function AppNavigator({
           hasSession: session !== null,
           onboardingCompleted: onboardingCompleted === true,
           role,
+          verificationStatus,
         })
       : null;
 

@@ -62,13 +62,13 @@ describe('auth service boundary', () => {
     expect(jest.mocked(client.auth.stopAutoRefresh)).toHaveBeenCalledTimes(1);
   });
 
-  it('requests Supabase local-session sign-out', async () => {
+  it('requests Supabase global-session sign-out', async () => {
     const client = getMockClient();
 
     await authService.signOut();
 
     expect(jest.mocked(client.auth.signOut)).toHaveBeenCalledWith({
-      scope: 'local',
+      scope: 'global',
     });
   });
 

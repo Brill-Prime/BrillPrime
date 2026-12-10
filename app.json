@@ -9,6 +9,12 @@
       "ios",
       "android"
     ],
+    "updates": {
+      "url": "https://u.expo.dev/09953d4e-9d37-4353-b91d-1df3e0acc789"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "icon": "./assets/icon.png",
     "plugins": [
       "expo-router",
@@ -37,7 +43,9 @@
           ]
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-status-bar",
+      "expo-asset"
     ],
     "ios": {
       "bundleIdentifier": "com.example.brillprime",

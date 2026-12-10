@@ -12,12 +12,11 @@ import React, {
 } from 'react';
 import type { Session } from '@supabase/supabase-js';
 
-import { isUserRole, type UserRole } from './routeGuard';
+import { isUserRole, type UserRole, type VerificationStatus } from './routeGuard';
 import { logAuthError, mapAuthError } from './authErrors';
 import { isPasswordRecoveryRedirect } from './authRecovery';
 import { authService, isAuthConfigured } from './authService';
 
-export type VerificationStatus = 'not_required' | 'pending' | 'approved';
 export type PasswordRecoveryStatus =
   | 'checking'
   | 'idle'
