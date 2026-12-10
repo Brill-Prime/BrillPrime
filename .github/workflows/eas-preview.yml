@@ -1,0 +1,45 @@
+name: EAS Preview Build
+
+on:
+  push:
+    branches:
+      - main
+      - feat/auth-system
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eas-preview-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-preview:
+    name: Android preview build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Expo doctor
+        run: npm run expo:doctor
+
+      - name: Setup Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Start Android preview build
+        run: eas build --platform android --profile preview --non-interactive --no-wait
