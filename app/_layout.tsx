@@ -9,6 +9,7 @@ import { typography } from '../constants/theme';
 import { FontAvailabilityContext } from '../lib/fontAvailability';
 import { LaunchStatusContext } from '../lib/launchStatus';
 import { getOnboardingCompleted } from '../lib/onboardingStorage';
+import { HomeAuthProvider } from './_components/HomeAuthContext';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {
   console.warn('Unable to keep the native splash screen visible.', error);
@@ -53,16 +54,21 @@ export default function RootLayout() {
   return (
     <FontAvailabilityContext.Provider value={fontsLoaded}>
       <LaunchStatusContext.Provider value={{ onboardingCompleted, setOnboardingCompleted }}>
-        <SafeAreaProvider>
-          <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="onboarding/screen1" />
-            <Stack.Screen name="onboarding/screen2" />
-            <Stack.Screen name="onboarding/screen3" />
-            <Stack.Screen name="app-entry" />
-          </Stack>
-        </SafeAreaProvider>
+        <HomeAuthProvider>
+          <SafeAreaProvider>
+            <StatusBar style="dark" />
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="onboarding/screen1" />
+              <Stack.Screen name="onboarding/screen2" />
+              <Stack.Screen name="onboarding/screen3" />
+              <Stack.Screen name="app-entry" />
+              <Stack.Screen name="home/consumer" />
+              <Stack.Screen name="home/merchant" />
+              <Stack.Screen name="home/driver" />
+            </Stack>
+          </SafeAreaProvider>
+        </HomeAuthProvider>
       </LaunchStatusContext.Provider>
     </FontAvailabilityContext.Provider>
   );

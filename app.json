@@ -24,7 +24,14 @@
             "backgroundColor": "#FFFFFF"
           }
         }
-      ]
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow BrillPrime to find nearby merchants and track active deliveries."
+        }
+      ],
+      "expo-status-bar"
     ],
     "ios": {
       "bundleIdentifier": "com.example.brillprime",

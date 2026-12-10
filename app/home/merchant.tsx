@@ -1,0 +1,848 @@
+import React, { useEffect, useState, useRef, useCallback } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Dimensions,
+  Animated,
+} from "react-native";
+import { StatusBar } from 'expo-status-bar';
+import { useRouter } from "expo-router";
+import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AlertProvider, useAlert } from '../../components/AlertProvider';
+import Map, { PROVIDER_GOOGLE, Marker } from '../../components/Map';
+import { useHomeAuth } from '../_components/HomeAuthContext';
+import { HomeRoleGate } from '../_components/HomeRoleGate';
+import { homeDataService } from '../_components/homeDataService';
+import { homeLocationService } from '../_components/homeLocationService';
+
+const { width, height } = Dimensions.get('window');
+
+// Responsive sizing utilities
+const getResponsiveSize = (baseSize: number) => {
+  const scale = width / 375;
+  return Math.round(baseSize * scale);
+};
+
+const getResponsivePadding = () => Math.max(15, width * 0.04);
+
+function MerchantHomeContent() {
+  const router = useRouter();
+  const { showConfirmDialog, showError, showSuccess, showInfo } = useAlert();
+  const { profile, session, signOut } = useHomeAuth();
+  const [isLoading, setIsLoading] = useState(true);
+  const [userEmail, setUserEmail] = useState("");
+  const [merchantId, setMerchantId] = useState<string | null>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [merchantData, setMerchantData] = useState({
+    businessName: "",
+    category: "",
+    address: "",
+    status: "",
+    activeOrders: null as number | null,
+    todaysSales: null as number | null,
+    rating: null as number | null,
+  });
+  const [merchantDataLoading, setMerchantDataLoading] = useState(true);
+  const [merchantDataError, setMerchantDataError] = useState<string | null>(null);
+  const slideAnim = useRef(new Animated.Value(-280)).current;
+  const [region, setRegion] = useState({
+    latitude: 9.0765, // Abuja, Nigeria
+    longitude: 7.3986,
+    latitudeDelta: 5.0, // Start with wider view
+    longitudeDelta: 5.0,
+  });
+  const isMountedRef = useRef(true);
+  const mapRef = useRef<any>(null);
+  const lastLocationRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const locationUnsubscribeRef = useRef<(() => void) | null>(null);
+  const [isLiveTrackingEnabled, setIsLiveTrackingEnabled] = useState(false);
+  const [merchantLocation, setMerchantLocation] = useState<any>(null);
+  const [merchantMovement, setMerchantMovement] = useState<{ heading?: number; isMoving?: boolean }>({});
+
+  useEffect(() => {
+    setUserEmail(session?.user.email || "");
+  }, [session]);
+
+  const loadMerchantData = useCallback(async () => {
+    setMerchantDataLoading(true);
+    setMerchantDataError(null);
+    try {
+      if (!profile) throw new Error('Merchant profile is unavailable.');
+      const data = await homeDataService.getMerchantHomeData(profile.id);
+      setMerchantId(data.merchant.id);
+      setMerchantData({
+        businessName: data.merchant.name,
+        category: data.merchant.business_type || '',
+        address: data.merchant.address || '',
+        status: data.merchant.is_open ? 'Open' : 'Closed',
+        activeOrders: data.activeOrders,
+        todaysSales: data.todaysSales,
+        rating: Number(data.merchant.rating) || 0,
+      });
+    } catch (error) {
+      console.error('Error loading merchant Home data:', error);
+      setMerchantDataError(error instanceof Error ? error.message : 'Merchant details and sales could not be loaded.');
+    } finally {
+      setMerchantDataLoading(false);
+      setIsLoading(false);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    void loadMerchantData();
+    if (!merchantId || !profile) return;
+
+    const unsubscribe = homeDataService.subscribeToMerchantHomeChanges(merchantId, profile.id, () => {
+      void loadMerchantData();
+    });
+    return unsubscribe;
+  }, [loadMerchantData, merchantId, profile]);
+
+  const loadNotificationCount = useCallback(async () => {
+    if (!profile) return;
+    try {
+      const count = await homeDataService.getUnreadNotificationCount(profile.id);
+      if (isMountedRef.current) setUnreadNotifications(count);
+    } catch (error) {
+      console.error("Error loading notification count:", error);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    if (!profile) return;
+    void loadNotificationCount();
+    return homeDataService.subscribeToNotifications(profile.id, () => void loadNotificationCount());
+  }, [loadNotificationCount, profile]);
+
+  const loadCurrentLocation = useCallback(async () => {
+    try {
+      const savedLocation = await AsyncStorage.getItem("userLocation");
+      if (savedLocation && isMountedRef.current) {
+        const location = JSON.parse(savedLocation);
+        setRegion({
+          latitude: location.latitude,
+          longitude: location.longitude,
+          latitudeDelta: 0.01,
+          longitudeDelta: 0.01,
+        });
+      }
+    } catch (error) {
+      console.error("Error loading saved location:", error);
+    }
+  }, []);
+
+  const calculateDelta = useCallback(() => {
+    const latitudeDelta = 0.0122;
+    const longitudeDelta = 0.0121;
+    return { latitudeDelta, longitudeDelta };
+  }, []);
+
+  const initializeLiveTracking = useCallback(async () => {
+    try {
+      console.log('[MerchantTracking] Starting live tracking...');
+      await homeLocationService.startLiveTracking(5000);
+      if (!isMountedRef.current) {
+        homeLocationService.stopLiveTracking();
+        return;
+      }
+      setIsLiveTrackingEnabled(true);
+
+      locationUnsubscribeRef.current = homeLocationService.onLocationUpdate((location) => {
+        if (isMountedRef.current) {
+          console.log('[MerchantTracking] Location update received:', {
+            latitude: location.latitude,
+            longitude: location.longitude,
+            accuracy: location.accuracy,
+            isMoving: location.isMoving,
+          });
+
+          // Only update if location has changed significantly (more than ~50 meters)
+          // BUT always allow the first location update
+          const SIGNIFICANT_MOVEMENT_THRESHOLD = 0.0005; // ~55 meters
+          const lastLocation = lastLocationRef.current;
+
+          if (lastLocation) {
+            const latDiff = Math.abs(location.latitude - lastLocation.latitude);
+            const lngDiff = Math.abs(location.longitude - lastLocation.longitude);
+
+            // Skip update if movement is insignificant
+            if (latDiff < SIGNIFICANT_MOVEMENT_THRESHOLD && lngDiff < SIGNIFICANT_MOVEMENT_THRESHOLD) {
+              console.log('[MerchantTracking] Movement too small, skipping update');
+              return;
+            }
+          } else {
+            // First location - always process it
+            console.log('[MerchantTracking] First location detected, initializing map position');
+          }
+
+          console.log('[MerchantTracking] Updating region to live location');
+
+          // Store the new location
+          lastLocationRef.current = {
+            latitude: location.latitude,
+            longitude: location.longitude,
+          };
+
+          // Update merchant's current region
+          const deltas = calculateDelta();
+          const newRegion = {
+            latitude: location.latitude,
+            longitude: location.longitude,
+            ...deltas,
+          };
+
+          console.log('[MerchantTracking] Setting region to:', newRegion);
+          setRegion(newRegion);
+          setMerchantLocation(location); // Store full location object
+
+          // Update movement data
+          setMerchantMovement({
+            heading: location.heading ?? undefined,
+            isMoving: location.isMoving
+          });
+        }
+      });
+
+    } catch (error) {
+      console.error('Failed to initialize live tracking:', error);
+      setIsLiveTrackingEnabled(false);
+    }
+  }, [calculateDelta]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void loadCurrentLocation();
+    void initializeLiveTracking();
+    return () => {
+      isMountedRef.current = false;
+      locationUnsubscribeRef.current?.();
+      homeLocationService.stopLiveTracking();
+    };
+  }, [initializeLiveTracking, loadCurrentLocation]);
+
+  const toggleMenu = useCallback(() => {
+    const sidebarWidth = Math.min(280, width * 0.8);
+    const toValue = isMenuOpen ? -sidebarWidth : 0;
+    Animated.timing(slideAnim, {
+      toValue,
+      duration: 300,
+      useNativeDriver: false,
+    }).start();
+    setIsMenuOpen(!isMenuOpen);
+  }, [isMenuOpen, slideAnim]);
+
+  const handleMenuItemPress = useCallback((item: string) => {
+    toggleMenu();
+    setTimeout(() => {
+      switch (item) {
+        case "Dashboard":
+          router.push("/dashboard/merchant");
+          break;
+        case "Profile":
+          router.push("/profile");
+          break;
+        case "Notifications":
+          router.push("/notifications");
+          break;
+        case "Settings":
+          router.push("/profile/privacy-settings");
+          break;
+        case "Support":
+          router.push("/support");
+          break;
+        case "Switch to Consumer":
+          router.push("/home/consumer");
+          break;
+        case "Switch to Driver":
+          router.push("/home/driver");
+          break;
+        default:
+          showInfo("Navigation", `Navigating to ${item}`);
+      }
+    }, 300);
+  }, [router, toggleMenu, showInfo]);
+
+  const handleSignOut = async () => {
+    showConfirmDialog(
+      "Sign Out",
+      "Are you sure you want to sign out?",
+      async () => {
+        try {
+          await signOut();
+          homeLocationService.stopLiveTracking();
+          router.replace("/app-entry");
+          showSuccess("Signed Out", "You have been successfully signed out.");
+        } catch (error) {
+          console.error("Error signing out:", error);
+          showError("Sign Out Error", "There was an error signing out. Please try again.");
+        }
+      }
+    );
+  };
+
+  if (isLoading) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <Text style={styles.loadingText}>Loading...</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+
+      {/* Map Background */}
+      <View style={styles.mapContainer}>
+        <Map
+          ref={mapRef}
+          provider={PROVIDER_GOOGLE}
+          style={styles.map}
+          region={region}
+          onRegionChangeComplete={setRegion}
+          showsUserLocation={isLiveTrackingEnabled}
+          showsMyLocationButton={false}
+          showsCompass={false}
+          mapType="standard"
+          pitchEnabled={false}
+          rotateEnabled={false}
+          scrollEnabled={true}
+          zoomEnabled={true}
+          userType="merchant"
+        >
+          {/* Merchant Location Marker - Distinct Green Storefront */}
+          {merchantLocation && (
+            <Marker
+              coordinate={{
+                latitude: merchantLocation.latitude,
+                longitude: merchantLocation.longitude,
+              }}
+              title={merchantData.businessName}
+              description="Your business location"
+              rotation={merchantMovement.heading || 0}
+            >
+              <View style={[
+                styles.merchantLocationMarker,
+                merchantMovement.isMoving && { transform: [{ rotate: `${merchantMovement.heading || 0}deg` }] }
+              ]}>
+                <View style={styles.merchantMarkerInner}>
+                  <Ionicons
+                    name="storefront"
+                    size={24}
+                    color="#fff"
+                  />
+                </View>
+                {merchantMovement.isMoving && (
+                  <View style={styles.movingIndicator}>
+                    <Ionicons name="ellipse" size={8} color="#00C853" />
+                  </View>
+                )}
+              </View>
+            </Marker>
+          )}
+        </Map>
+      </View>
+
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.headerButton}
+          onPress={() => router.push('/dashboard/merchant')}
+        >
+          <Ionicons name="arrow-back" size={20} color="#333" />
+        </TouchableOpacity>
+
+        <View style={styles.headerButtonsContainer}>
+          <TouchableOpacity
+            onPress={() => router.push('/notifications')}
+            style={styles.headerButton}
+          >
+            <Ionicons name="notifications" size={20} color="#333" />
+            {unreadNotifications > 0 && (
+              <View style={styles.notificationBadge}>
+                <Text style={styles.notificationBadgeText}>{unreadNotifications}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity onPress={toggleMenu} style={styles.headerButton}>
+            <Ionicons name="menu" size={20} color="#333" />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Merchant Info Card */}
+      <View style={styles.merchantCard}>
+        <View style={styles.merchantIcon}>
+          <Ionicons name="business" size={20} color="white" />
+        </View>
+        <View style={styles.merchantInfo}>
+          <Text style={styles.merchantName}>
+            {merchantData.businessName || (merchantDataLoading ? 'Loading merchant…' : 'Merchant profile unavailable')}
+          </Text>
+          <Text style={styles.merchantAddress}>
+            {merchantData.address || (merchantDataLoading ? 'Loading address…' : 'Address unavailable')}
+          </Text>
+        </View>
+      </View>
+
+      {/* Stats Cards */}
+      <View style={styles.statsContainer}>
+        <View style={styles.statCard}>
+          <Text style={styles.statNumber}>
+            {merchantDataLoading ? '…' : merchantData.activeOrders ?? '—'}
+          </Text>
+          <Text style={styles.statLabel}>Active Orders</Text>
+        </View>
+        <View style={styles.statCard}>
+          <Text style={styles.statNumber}>
+            {merchantDataLoading || merchantData.todaysSales === null
+              ? '—'
+              : `₦${(merchantData.todaysSales / 1000).toFixed(0)}K`}
+          </Text>
+          <Text style={styles.statLabel}>Today&apos;s Sales</Text>
+        </View>
+        <View style={styles.statCard}>
+          <Text style={styles.statNumber}>
+            {merchantDataLoading || merchantData.rating === null ? '—' : merchantData.rating.toFixed(1)}
+          </Text>
+          <Text style={styles.statLabel}>Rating</Text>
+        </View>
+      </View>
+      {merchantDataError && (
+        <TouchableOpacity
+          onPress={() => void loadMerchantData()}
+          style={{ position: 'absolute', top: Math.max(270, height * 0.34), left: 20, right: 20, zIndex: 10 }}
+        >
+          <Text style={{ color: '#b00020', backgroundColor: 'white', padding: 8, borderRadius: 8, textAlign: 'center' }}>
+            {merchantDataError} Tap to retry.
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Floating Action Button */}
+      <TouchableOpacity
+        style={styles.fab}
+        onPress={() => router.push('/merchant/add-commodity')}
+      >
+        <Ionicons name="add" size={24} color="white" />
+      </TouchableOpacity>
+
+      {/* Bottom Navigation */}
+      <View style={styles.bottomNav}>
+        <TouchableOpacity style={[styles.navItem, styles.activeNavItem]}>
+          <Ionicons name="home" size={24} color="#4682B4" />
+          <Text style={[styles.navLabel, styles.activeNavLabel]}>Home</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => router.push('/merchant/order-management')}
+        >
+          <Ionicons name="receipt-outline" size={24} color="#666" />
+          <Text style={styles.navLabel}>Orders</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => router.push('/merchant/commodities')}
+        >
+          <Ionicons name="grid-outline" size={24} color="#666" />
+          <Text style={styles.navLabel}>Products</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => router.push('/profile')}
+        >
+          <Ionicons name="person-outline" size={24} color="#666" />
+          <Text style={styles.navLabel}>Account</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Navigation Sidebar */}
+      <Animated.View style={[styles.sidebar, { right: slideAnim }]}>
+        <View style={styles.sidebarContent}>
+          {/* Profile Section */}
+          <View style={styles.sidebarProfile}>
+            <View style={styles.sidebarProfileImage}>
+              <Ionicons name="business" size={30} color="#4682B4" />
+            </View>
+            <Text style={styles.sidebarProfileName}>{merchantData.businessName}</Text>
+            <Text style={styles.sidebarProfileEmail}>{userEmail}</Text>
+          </View>
+
+          {/* Menu Items */}
+          <View style={styles.menuList}>
+            {['Dashboard', 'Profile', 'Notifications', 'Settings', 'Support'].map((item) => (
+              <TouchableOpacity
+                key={item}
+                style={styles.menuItem}
+                onPress={() => handleMenuItemPress(item)}
+              >
+                <Text style={styles.menuItemText}>{item}</Text>
+                <Ionicons name="chevron-forward" size={20} color="#666" />
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Bottom Buttons */}
+          <View style={styles.sidebarBottom}>
+            <TouchableOpacity
+              style={styles.switchButton}
+              onPress={() => handleMenuItemPress("Switch to Consumer")}
+            >
+              <Text style={styles.switchButtonText}>Switch to Consumer</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.switchButton}
+              onPress={() => handleMenuItemPress("Switch to Driver")}
+            >
+              <Text style={styles.switchButtonText}>Switch to Driver</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.signOutButton}
+              onPress={handleSignOut}
+            >
+              <Text style={styles.signOutButtonText}>Sign out</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Animated.View>
+
+      {/* Menu Overlay */}
+      {isMenuOpen && (
+        <TouchableOpacity
+          style={styles.menuOverlay}
+          onPress={toggleMenu}
+          activeOpacity={1}
+        />
+      )}
+    </View>
+  );
+}
+
+export default function MerchantHome() {
+  return (
+    <AlertProvider>
+      <HomeRoleGate role="merchant">
+        <MerchantHomeContent />
+      </HomeRoleGate>
+    </AlertProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#f8f9fa',
+  },
+  loadingText: {
+    fontSize: 18,
+    color: '#333',
+    fontFamily: 'Montserrat-Medium',
+  },
+  mapContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
+  },
+  map: {
+    width: '100%',
+    height: '100%',
+  },
+  header: {
+    position: 'absolute',
+    top: Math.max(40, height * 0.05),
+    left: getResponsivePadding(),
+    right: getResponsivePadding(),
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  headerButton: {
+    width: getResponsiveSize(44),
+    height: getResponsiveSize(44),
+    borderRadius: getResponsiveSize(22),
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0px 2px 10px rgba(0, 0, 0, 0.1)',
+    elevation: 3,
+    position: 'relative',
+  },
+  headerButtonsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    backgroundColor: '#e74c3c',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    minWidth: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notificationBadgeText: {
+    color: 'white',
+    fontSize: 10,
+    fontWeight: 'bold',
+    fontFamily: 'Montserrat-Bold',
+  },
+  merchantCard: {
+    position: 'absolute',
+    top: Math.max(110, height * 0.14),
+    left: getResponsivePadding(),
+    right: getResponsivePadding(),
+    backgroundColor: 'white',
+    borderRadius: getResponsiveSize(15),
+    padding: getResponsivePadding(),
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: getResponsiveSize(10),
+    boxShadow: '0px 4px 20px rgba(0, 0, 0, 0.1)',
+    elevation: 10,
+    zIndex: 10,
+  },
+  merchantIcon: {
+    width: getResponsiveSize(40),
+    height: getResponsiveSize(40),
+    backgroundColor: '#4682B4',
+    borderRadius: getResponsiveSize(20),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  merchantInfo: {
+    flex: 1,
+  },
+  merchantName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 5,
+    fontFamily: 'Montserrat-SemiBold',
+  },
+  merchantAddress: {
+    fontSize: 12,
+    color: '#666',
+    fontFamily: 'Montserrat-Regular',
+  },
+  statsContainer: {
+    position: 'absolute',
+    top: Math.max(190, height * 0.24),
+    left: getResponsivePadding(),
+    right: getResponsivePadding(),
+    flexDirection: 'row',
+    gap: getResponsiveSize(10),
+    zIndex: 10,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: 'white',
+    borderRadius: getResponsiveSize(15),
+    padding: getResponsivePadding(),
+    alignItems: 'center',
+    boxShadow: '0px 4px 15px rgba(0, 0, 0, 0.1)',
+    elevation: 3,
+  },
+  statNumber: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#4682B4',
+    marginBottom: 5,
+    fontFamily: 'Montserrat-Bold',
+  },
+  statLabel: {
+    fontSize: 12,
+    color: '#666',
+    fontFamily: 'Montserrat-Regular',
+  },
+  fab: {
+    position: 'absolute',
+    bottom: 90,
+    right: 30,
+    width: 60,
+    height: 60,
+    backgroundColor: '#4682B4',
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0px 5px 20px rgba(70, 130, 180, 0.3)',
+    elevation: 10,
+    zIndex: 10,
+  },
+  bottomNav: {
+    position: 'absolute',
+    bottom: Math.max(15, height * 0.02),
+    left: getResponsivePadding(),
+    right: getResponsivePadding(),
+    backgroundColor: 'white',
+    borderRadius: getResponsiveSize(25),
+    padding: getResponsivePadding(),
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    boxShadow: '0px -5px 20px rgba(0, 0, 0, 0.1)',
+    elevation: 10,
+    zIndex: 10,
+  },
+  navItem: {
+    alignItems: 'center',
+  },
+  activeNavItem: {
+    // Active state styling
+  },
+  navLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 5,
+    fontFamily: 'Montserrat-Regular',
+  },
+  activeNavLabel: {
+    color: '#4682B4',
+    fontWeight: '600',
+    fontFamily: 'Montserrat-SemiBold',
+  },
+  sidebar: {
+    position: 'absolute',
+    top: 0,
+    width: Math.min(280, width * 0.8),
+    height: '100%',
+    backgroundColor: 'white',
+    zIndex: 20,
+    boxShadow: '-2px 0px 8px rgba(0, 0, 0, 0.2)',
+    elevation: 15,
+  },
+  sidebarContent: {
+    flex: 1,
+    paddingTop: 50,
+    paddingHorizontal: 20,
+  },
+  sidebarProfile: {
+    alignItems: 'center',
+    paddingBottom: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+    marginBottom: 20,
+  },
+  sidebarProfileImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#f0f8ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  sidebarProfileName: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 5,
+    fontFamily: 'Montserrat-Bold',
+  },
+  sidebarProfileEmail: {
+    fontSize: 14,
+    color: '#666',
+    fontFamily: 'Montserrat-Regular',
+  },
+  menuList: {
+    flex: 1,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 15,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  menuItemText: {
+    fontSize: 16,
+    color: '#333',
+    fontWeight: '500',
+    fontFamily: 'Montserrat-Medium',
+  },
+  sidebarBottom: {
+    paddingBottom: 30,
+  },
+  switchButton: {
+    backgroundColor: 'white',
+    borderWidth: 1,
+    borderColor: '#2f75c2',
+    borderRadius: 25,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  switchButtonText: {
+    color: '#2f75c2',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'Montserrat-Medium',
+  },
+  signOutButton: {
+    backgroundColor: 'white',
+    borderWidth: 1,
+    borderColor: '#e74c3c',
+    borderRadius: 25,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  signOutButtonText: {
+    color: '#e74c3c',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'Montserrat-Medium',
+  },
+  menuOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    zIndex: 15,
+  },
+  // Merchant location marker styles
+  merchantLocationMarker: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  merchantMarkerInner: {
+    backgroundColor: '#10b981', // Green for merchant
+    borderRadius: 30,
+    width: 50,
+    height: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: '#fff',
+    boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.3)',
+    elevation: 5,
+  },
+  movingIndicator: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    padding: 2,
+    boxShadow: '0px 1px 2px rgba(0, 0, 0, 0.2)',
+    elevation: 3,
+  },
+});

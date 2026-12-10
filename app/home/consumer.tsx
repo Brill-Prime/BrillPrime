@@ -1,0 +1,1908 @@
+import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { View, Text, StyleSheet, TouchableOpacity, Animated, ActivityIndicator, TextInput, ScrollView, Linking, Dimensions } from "react-native";
+import { useRouter } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import { debounce } from 'lodash';
+import { Ionicons } from '@expo/vector-icons';
+
+import { AlertProvider, useAlert } from '../../components/AlertProvider';
+import ErrorBoundary from '../../components/ErrorBoundary';
+import Map, { Marker, PROVIDER_GOOGLE } from '../../components/Map';
+import MerchantDetailsModal from '../_components/MerchantDetailsModal';
+import { UserMarker, MerchantMarker, DriverMarker } from '../../components/MapMarkers';
+import { useHomeAuth } from '../_components/HomeAuthContext';
+import { HomeRoleGate } from '../_components/HomeRoleGate';
+import { homeDataService } from '../_components/homeDataService';
+import { homeLocationService } from '../_components/homeLocationService';
+
+// Define missing types
+interface Driver {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  location: {
+    latitude: number;
+    longitude: number;
+  };
+  eta: string;
+  status: string;
+  distanceToMerchant?: number;
+  distanceToConsumer?: number;
+  // Add other driver properties as needed
+}
+
+// Define menu items as strings for navigation
+type MenuItemString = string;
+
+interface StoreLocation {
+  id?: string;
+  title: string;
+  address: string;
+  coords: { lat: number; lng: number };
+  distance?: number;
+  rating?: number;
+  isOpen?: boolean;
+  category?: string;
+  phone?: string;
+  description?: string;
+}
+
+interface ActiveDelivery {
+  orderId: string;
+  driverId: string;
+  driverName: string;
+  status: string;
+  driverLocation?: { latitude: number; longitude: number } | null;
+}
+
+const { width, height } = Dimensions.get('window');
+const sidebarWidth = Math.min(300, width * 0.85);
+
+// Responsive sizing utilities
+const getResponsiveSize = (baseSize: number) => {
+  const scale = width / 375;
+  return Math.round(baseSize * scale);
+};
+
+const getResponsivePadding = () => Math.max(15, width * 0.04);
+
+// Blue map style (Bolt-inspired) for Google Maps
+const blueMapStyle = [
+  {
+    "elementType": "geometry",
+    "stylers": [{ "color": "#e8f4ff" }]
+  },
+  {
+    "elementType": "labels.text.fill",
+    "stylers": [{ "color": "#333333" }]
+  },
+  {
+    "elementType": "labels.text.stroke",
+    "stylers": [{ "color": "#ffffff" }]
+  },
+  {
+    "featureType": "water",
+    "elementType": "geometry",
+    "stylers": [{ "color": "#b3d9ff" }]
+  },
+  {
+    "featureType": "road",
+    "elementType": "geometry",
+    "stylers": [{ "color": "#ffffff" }]
+  },
+  {
+    "featureType": "road.highway",
+    "elementType": "geometry",
+    "stylers": [{ "color": "#cce5ff" }]
+  },
+  {
+    "featureType": "poi",
+    "elementType": "geometry",
+    "stylers": [{ "color": "#d6ebff" }]
+  },
+  {
+    "featureType": "landscape",
+    "elementType": "geometry",
+    "stylers": [{ "color": "#f0f8ff" }]
+  }
+];
+
+const theme = {
+  colors: {
+    primary: '#4682B4',
+    primaryDark: '#0B1A51',
+    boltBlue: '#006AFF', // Bolt-style blue
+    background: '#fff',
+    text: '#333',
+    textLight: '#666',
+    white: '#fff',
+    error: '#e74c3c',
+    success: '#00C853',
+    border: '#f0f0f0',
+    overlay: 'rgba(0, 0, 0, 0.5)',
+    mapOverlay: 'rgba(0, 106, 255, 0.1)',
+  },
+  shadows: {
+    small: {
+      boxShadow: "0px 2px 4px rgba(0, 0, 0, 0.1)",
+      elevation: 2,
+    },
+    medium: {
+      boxShadow: "0px 4px 8px rgba(0, 0, 0, 0.15)",
+      elevation: 5,
+    },
+    large: {
+      boxShadow: "0px 10px 20px rgba(0, 0, 0, 0.2)",
+      elevation: 10,
+    },
+  },
+  typography: {
+    bold: 'Montserrat-ExtraBold',
+    semiBold: 'Montserrat-SemiBold',
+    medium: 'Montserrat-Medium',
+    regular: 'Montserrat-Regular',
+    light: 'Montserrat-Light',
+  },
+};
+
+function ConsumerHomeContent() {
+  const router = useRouter();
+  const { showConfirmDialog, showError, showSuccess, showInfo } = useAlert();
+  const { profile, session, signOut } = useHomeAuth();
+  const [isLocationSet, setIsLocationSet] = useState<boolean | null>(null);
+  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
+  const [hasShownLocationPrompt, setHasShownLocationPrompt] = useState(false);
+  const [userEmail, setUserEmail] = useState("");
+  const [userName, setUserName] = useState("Consumer");
+  const [isLiveTrackingEnabled, setIsLiveTrackingEnabled] = useState(false);
+  const [nearbyDrivers, setNearbyDrivers] = useState<Driver[]>([]);
+  const [activeDelivery, setActiveDelivery] = useState<ActiveDelivery | null>(null);
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const [storeLocations, setStoreLocations] = useState<StoreLocation[]>([]);
+  const [nearbyMerchantsError, setNearbyMerchantsError] = useState<string | null>(null);
+  const [nearbyMerchantsLoading, setNearbyMerchantsLoading] = useState(false);
+  const [selectedMerchant, setSelectedMerchant] = useState<StoreLocation | null>(null);
+  const [showMerchantDetails, setShowMerchantDetails] = useState(false);
+  const [region, setRegion] = useState({
+    // Default view: Nigeria (Abuja) - will update to user's live location when available
+    latitude: 9.0765,  // Abuja, Nigeria (geographic center)
+    longitude: 7.3986,
+    latitudeDelta: 5.0, // Wider view to show entire Nigeria
+    longitudeDelta: 5.0,
+  });
+  const [mapError, setMapError] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const [locationRetryCount, setLocationRetryCount] = useState(0);
+  const MAX_LOCATION_RETRIES = 3;
+  const [userMovement, setUserMovement] = useState<{ heading?: number; isMoving?: boolean }>({});
+
+  const slideAnim = useRef(new Animated.Value(-sidebarWidth)).current;
+  const mapRef = useRef<any>(null);
+  const isMountedRef = useRef(true);
+  const lastLocationRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const lastNearbyRequestRef = useRef<{
+    latitude: number;
+    longitude: number;
+    requestedAt: number;
+  } | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      homeLocationService.stopLiveTracking();
+    };
+  }, []);
+
+  // Calculate delta based on screen dimensions
+  const calculateDelta = useCallback((latitude: number) => {
+    const latitudeDelta = 0.0922 * (height / 800);
+    const aspectRatio = width / height;
+    const longitudeDelta = latitudeDelta * aspectRatio;
+    return { latitudeDelta, longitudeDelta };
+  }, []);
+
+  // Debounced region change handler - disabled to prevent feedback loops
+  // Map updates are now controlled programmatically only
+  const handleRegionChange = useCallback(
+    (newRegion: any) => {
+      // Only log user-initiated changes, don't update state to prevent loops
+      console.log('[Consumer] User panned/zoomed map:', newRegion);
+      // Intentionally NOT calling setRegion here to prevent feedback loop
+    },
+    []
+  );
+
+  const debouncedHandleRegionChange = useMemo(() => debounce(handleRegionChange, 500), [handleRegionChange]);
+
+  const loadNearbyMerchants = useCallback(async (
+    latitude: number,
+    longitude: number,
+    force = false
+  ) => {
+    const previousRequest = lastNearbyRequestRef.current;
+    if (previousRequest && !force) {
+      const movedKm = homeLocationService.calculateDistance(
+        previousRequest.latitude,
+        previousRequest.longitude,
+        latitude,
+        longitude
+      );
+      if (Date.now() - previousRequest.requestedAt < 30000 && movedKm < 0.25) {
+        return;
+      }
+    }
+    lastNearbyRequestRef.current = { latitude, longitude, requestedAt: Date.now() };
+
+    try {
+      setNearbyMerchantsLoading(true);
+      console.log("Loading nearby merchants...");
+
+      const merchants = await homeDataService.getNearbyMerchants(latitude, longitude);
+      setNearbyMerchantsError(null);
+      const stores: StoreLocation[] = merchants.map((merchant) => {
+          const distance = homeLocationService.calculateDistance(
+            latitude,
+            longitude,
+            merchant.latitude ?? 0,
+            merchant.longitude ?? 0,
+          );
+
+          return {
+            id: merchant.id,
+            title: merchant.name,
+            address: merchant.address || '',
+            coords: {
+              lat: merchant.latitude ?? 0,
+              lng: merchant.longitude ?? 0,
+            },
+            distance,
+            rating: merchant.rating || 0,
+            isOpen: merchant.is_open,
+            category: merchant.business_type || undefined,
+            phone: merchant.phone || undefined,
+            description: merchant.description || undefined,
+          };
+        });
+
+      stores.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+
+      setStoreLocations(stores);
+      setNearbyMerchantsLoading(false);
+    } catch (error) {
+      console.error('Error loading nearby merchants:', {
+        errorName: error instanceof Error ? error.name : undefined,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+
+      setNearbyMerchantsError("Nearby merchants could not be loaded. Tap to retry.");
+      setNearbyMerchantsLoading(false);
+    }
+  }, []);
+
+  const calculateETA = (lat1: number, lon1: number, lat2: number, lon2: number): string => {
+    const distance = homeLocationService.calculateDistance(lat1, lon1, lat2, lon2);
+    const avgSpeed = 30; // km/h average speed in urban areas
+    const timeInMinutes = Math.round((distance / avgSpeed) * 60);
+    return `${timeInMinutes} mins`;
+  };
+
+  const handleMapReady = useCallback(() => {
+    console.log('Map is ready!');
+    const initializeLiveTracking = async () => {
+      try {
+        console.log('[LiveTracking] Starting live tracking...');
+        await homeLocationService.startLiveTracking(5000);
+        setIsLiveTrackingEnabled(true);
+
+        // Subscribe to location updates
+        const unsubscribe = homeLocationService.onLocationUpdate((location) => {
+          if (isMountedRef.current) {
+            console.log('[LiveTracking] Location update received:', {
+              latitude: location.latitude,
+              longitude: location.longitude,
+              accuracy: location.accuracy,
+              isMoving: location.isMoving,
+            });
+
+            // Only update if location has changed significantly (more than ~50 meters)
+            // BUT always allow the first location update
+            const SIGNIFICANT_MOVEMENT_THRESHOLD = 0.0005; // ~55 meters
+            const lastLocation = lastLocationRef.current;
+
+            if (lastLocation) {
+              const latDiff = Math.abs(location.latitude - lastLocation.latitude);
+              const lngDiff = Math.abs(location.longitude - lastLocation.longitude);
+
+              // Skip update if movement is insignificant
+              if (latDiff < SIGNIFICANT_MOVEMENT_THRESHOLD && lngDiff < SIGNIFICANT_MOVEMENT_THRESHOLD) {
+                console.log('[LiveTracking] Movement too small, skipping update');
+                return;
+              }
+            } else {
+              // First location - always process it
+              console.log('[LiveTracking] First location detected, initializing map position');
+            }
+
+            console.log('[LiveTracking] Updating region to live location');
+
+            // Store the new location
+            lastLocationRef.current = {
+              latitude: location.latitude,
+              longitude: location.longitude,
+            };
+
+            // Update user's current region
+            const deltas = calculateDelta(location.latitude);
+            const newRegion = {
+              latitude: location.latitude,
+              longitude: location.longitude,
+              ...deltas,
+            };
+
+            console.log('[LiveTracking] Setting region to:', newRegion);
+            setRegion(newRegion);
+
+            // Update movement data
+            setUserMovement({
+              heading: location.heading ?? undefined,
+              isMoving: location.isMoving
+            });
+
+            // Mark location as set if this is the first update
+            if (!lastLocation) {
+              setIsLocationSet(true);
+              console.log('[LiveTracking] Location set to true (first GPS fix)');
+            }
+
+          }
+        });
+
+        return () => unsubscribe();
+      } catch (error) {
+        console.error('Failed to initialize live tracking:', error);
+        // Show user-friendly error message
+        setNotificationMessage('⚠️ Location tracking failed. Please enable location permissions in your browser.');
+        setTimeout(() => setNotificationMessage(null), 5000);
+        setIsLiveTrackingEnabled(false);
+      }
+    };
+
+    initializeLiveTracking();
+  }, [loadNearbyMerchants, calculateDelta, setRegion, setIsLocationSet, setUserMovement]);
+
+  const refreshActiveDelivery = useCallback(async () => {
+    if (!profile) return;
+    try {
+      const delivery = await homeDataService.getConsumerActiveDelivery(profile.id);
+      if (!delivery) {
+        setActiveDelivery(null);
+        setNearbyDrivers([]);
+        return;
+      }
+
+      const { order, driverName, driverLocation } = delivery;
+      if (!order.driver_id) return;
+      setActiveDelivery({
+        orderId: order.id,
+        driverId: order.driver_id,
+        driverName,
+        status: order.status,
+        driverLocation,
+      });
+      setNearbyDrivers(driverLocation ? [{
+        id: order.driver_id,
+        name: driverName,
+        latitude: driverLocation.latitude,
+        longitude: driverLocation.longitude,
+        location: driverLocation,
+        eta: calculateETA(
+          driverLocation.latitude,
+          driverLocation.longitude,
+          region.latitude,
+          region.longitude
+        ),
+        status: 'busy',
+        distanceToConsumer: homeLocationService.calculateDistance(
+          driverLocation.latitude,
+          driverLocation.longitude,
+          region.latitude,
+          region.longitude
+        ),
+      }] : []);
+    } catch (error) {
+      console.error('Unable to load active consumer order:', error);
+    }
+  }, [profile, region.latitude, region.longitude]);
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe = () => {};
+
+    void refreshActiveDelivery();
+    if (!profile) return;
+    unsubscribe = homeDataService.subscribeToConsumerOrders(profile.id, () => {
+      if (active) void refreshActiveDelivery();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [profile, refreshActiveDelivery]);
+
+  useEffect(() => {
+    if (!activeDelivery) return;
+    if (activeDelivery.driverLocation && mapRef.current) {
+      mapRef.current.fitToCoordinates(
+        [activeDelivery.driverLocation, { latitude: region.latitude, longitude: region.longitude }],
+        { edgePadding: { top: 100, right: 50, bottom: 220, left: 50 }, animated: true }
+      );
+    }
+
+    return homeDataService.subscribeToDriverLocation(activeDelivery.driverId, location => {
+      const driverLocation = { latitude: location.latitude, longitude: location.longitude };
+      setActiveDelivery(current => current?.driverId === activeDelivery.driverId
+        ? { ...current, driverLocation }
+        : current);
+      setNearbyDrivers([{
+        id: activeDelivery.driverId,
+        name: activeDelivery.driverName,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        location: driverLocation,
+        eta: calculateETA(location.latitude, location.longitude, region.latitude, region.longitude),
+        status: 'busy',
+        distanceToConsumer: homeLocationService.calculateDistance(
+          location.latitude,
+          location.longitude,
+          region.latitude,
+          region.longitude
+        ),
+      }]);
+    });
+  }, [activeDelivery?.driverId, region.latitude, region.longitude]);
+
+  const loadUserData = useCallback(async () => {
+    setUserEmail(session?.user.email || "");
+    setUserName(profile?.full_name || "Consumer");
+  }, [profile, session]);
+
+  const checkSavedLocation = useCallback(async () => {
+    try {
+      const savedLocation = await AsyncStorage.getItem("userLocation");
+      await AsyncStorage.getItem("userAddress");
+
+      if (savedLocation && isMountedRef.current) {
+        const location = JSON.parse(savedLocation);
+        const deltas = calculateDelta(location.latitude);
+        setRegion({
+          latitude: location.latitude,
+          longitude: location.longitude,
+          ...deltas,
+        });
+        setIsLocationSet(true);
+
+      } else {
+        // Explicitly set to false if no saved location
+        setIsLocationSet(false);
+      }
+    } catch (error) {
+      console.error("Error checking saved location:", error);
+      // Ensure we set a definite state even on error
+      setIsLocationSet(false);
+    }
+  }, [calculateDelta, loadNearbyMerchants]);
+
+  const toggleMenu = useCallback(() => {
+    const toValue = isSidebarOpen ? -sidebarWidth : 0;
+    Animated.timing(slideAnim, {
+      toValue,
+      duration: 300,
+      useNativeDriver: false, // Disable for web compatibility
+    }).start();
+    setIsSidebarOpen(!isSidebarOpen);
+  }, [isSidebarOpen, slideAnim]);
+
+  // Close sidebar when clicking outside
+  const closeSidebar = useCallback(() => {
+    if (isSidebarOpen) {
+      Animated.timing(slideAnim, {
+        toValue: -sidebarWidth,
+        duration: 300,
+        useNativeDriver: false, // Disable for web compatibility
+      }).start();
+      setIsSidebarOpen(false);
+    }
+  }, [isSidebarOpen, slideAnim]);
+
+  const handleGoBack = () => {
+    router.push('/dashboard/consumer');
+  };
+
+  const handleMenuItemPress = useCallback(async (item: MenuItemString) => {
+    toggleMenu();
+
+    // Don't use setTimeout - execute immediately for real-time response
+    try {
+      if (!isLocationSet && item !== "Dashboard" && item !== "Profile" && item !== "Notifications" && item !== "Settings" && item !== "Support") {
+        showError("Location Required", "Please set your location first to access this feature.");
+        return;
+      }
+
+      // Handle each menu item with proper navigation and data loading
+      switch (item) {
+        case "Dashboard":
+          router.push("/dashboard/consumer");
+          break;
+
+        case "Profile":
+          router.push("/profile");
+          break;
+
+        case "Notifications":
+          router.push("/notifications");
+          break;
+
+        case "Settings":
+          router.push("/profile/privacy-settings");
+          break;
+
+        case "Support":
+          router.push("/support");
+          break;
+
+        case "Switch to Merchant":
+          router.replace("/home/merchant");
+          break;
+
+        case "Switch to Driver":
+          router.replace("/home/driver");
+          break;
+
+        default:
+          showInfo("Navigation", `Feature: ${item}`);
+          break;
+      }
+    } catch (error) {
+      console.error("Error handling menu item:", error);
+      showError("Navigation Error", "Failed to navigate. Please try again.");
+    }
+  }, [router, toggleMenu, showError, showInfo, isLocationSet]);
+
+  // Auto-request location permission and set user location on mount
+  useEffect(() => {
+    const initializeLocation = async () => {
+      try {
+        // Check if we already have a saved location
+        const savedLocation = await AsyncStorage.getItem("userLocation");
+
+        if (!savedLocation && !hasShownLocationPrompt) {
+          // No saved location - request permission automatically
+          console.log('[Consumer] No saved location, requesting permission automatically');
+
+          const hasPermission = await homeLocationService.requestLocationPermission();
+
+          if (hasPermission) {
+            // Permission granted - get current location
+            const location = await homeLocationService.getCurrentLocation();
+
+            if (location) {
+              const { latitude, longitude } = location.coords;
+              console.log('📍 Auto-detected user location:', { latitude, longitude });
+
+              const deltas = calculateDelta(latitude);
+              const newRegion = {
+                latitude,
+                longitude,
+                ...deltas,
+              };
+
+              setRegion(newRegion);
+              setIsLocationSet(true);
+              setHasShownLocationPrompt(true);
+
+              // Save location
+              await AsyncStorage.setItem("userLocation", JSON.stringify({ latitude, longitude }));
+
+              // Animate map to location safely
+              if (mapRef.current && typeof mapRef.current.animateToRegion === 'function') {
+                mapRef.current.animateToRegion(newRegion, 1000);
+              }
+            } else {
+              // Location not available - show prompt
+              setIsLocationSet(false);
+            }
+          } else {
+            // Permission denied - show prompt
+            console.log('[Consumer] Location permission denied');
+            setIsLocationSet(false);
+          }
+        }
+      } catch (error) {
+        console.error('[Consumer] Error initializing location:', error);
+        setIsLocationSet(false);
+      }
+    };
+
+    initializeLocation();
+  }, [calculateDelta, hasShownLocationPrompt, loadNearbyMerchants]); // Run once on mount
+
+  // Load user data on component mount
+  useEffect(() => {
+    loadUserData();
+    checkSavedLocation();
+  }, [loadUserData, checkSavedLocation]);
+
+  // Add real-time merchant updates
+  useEffect(() => {
+    if (isLocationSet && region) {
+      // Refresh merchants when location changes
+      loadNearbyMerchants(region.latitude, region.longitude);
+    }
+  }, [region, region.latitude, region.longitude, isLocationSet, loadNearbyMerchants]);
+
+  useEffect(() => {
+    if (!isLocationSet) return;
+    return homeDataService.subscribeToMerchants(() => {
+      void loadNearbyMerchants(region.latitude, region.longitude, true);
+    });
+  }, [isLocationSet, loadNearbyMerchants, region.latitude, region.longitude]);
+
+  const handleSignOut = async () => {
+    showConfirmDialog(
+      "Sign Out",
+      "Are you sure you want to sign out?",
+      async () => {
+        try {
+          await signOut();
+          await AsyncStorage.multiRemove(["userLocation", "userAddress"]);
+          homeLocationService.stopLiveTracking();
+          await router.replace("/app-entry");
+        } catch (error) {
+          console.error("Error signing out:", error);
+          showError("Sign Out Failed", error instanceof Error ? error.message : "An unexpected error occurred during sign out.");
+        }
+      }
+    );
+  };
+
+  const handleSetLocationLater = () => {
+    setIsLocationSet(false);
+    setHasShownLocationPrompt(true);
+  };
+
+  // Request and set user's current location
+  const handleSetLocationAutomatically = async () => {
+    // Set this immediately to prevent multiple prompts
+    setHasShownLocationPrompt(true);
+    // Prevent rapid retries
+    if (locationRetryCount >= MAX_LOCATION_RETRIES) {
+      showError(
+        "Location Unavailable",
+        "Unable to access your location. Please ensure location services are enabled in your browser settings, or set your location manually."
+      );
+      return;
+    }
+
+    try {
+      setIsLoadingLocation(true);
+      setLocationRetryCount(prev => prev + 1);
+      console.log(`Attempting to get current location (attempt ${locationRetryCount + 1}/${MAX_LOCATION_RETRIES})...`);
+
+      const location = await homeLocationService.getCurrentLocation();
+
+      if (!location) {
+        throw new Error("Unable to access location. Please check browser permissions.");
+      }
+
+      const { latitude, longitude, accuracy } = location.coords;
+      console.log("📍 Precise location obtained:", {
+        latitude,
+        longitude,
+        accuracy: accuracy ? `${accuracy.toFixed(2)}m` : 'unknown'
+      });
+
+      const newRegion = {
+        latitude,
+        longitude,
+        latitudeDelta: 0.0922,
+        longitudeDelta: 0.0421,
+      };
+      setRegion(newRegion);
+
+      // Try to get address
+      try {
+        const addressText = await homeLocationService.reverseGeocode(latitude, longitude);
+        if (addressText) {
+          await AsyncStorage.setItem("userAddress", addressText);
+        }
+      } catch (addressError) {
+        console.error("Error getting address:", addressError);
+      }
+
+      // Save location to AsyncStorage
+      await AsyncStorage.setItem("userLocation", JSON.stringify({
+        latitude,
+        longitude
+      }));
+
+      // Animate map to new location
+      if (mapRef.current) {
+        mapRef.current.animateToRegion(newRegion, 1000);
+      }
+
+      setIsLocationSet(true);
+      setLocationRetryCount(0); // Reset retry count on success
+      showSuccess("Location Set", "Your location has been updated successfully!");
+    } catch (locationError) {
+      console.error("Error setting location automatically:", locationError);
+
+      if (locationRetryCount + 1 >= MAX_LOCATION_RETRIES) {
+        showError(
+          "Location Unavailable",
+          "Unable to access your location after multiple attempts. Please enable location services in your browser settings, or set your location manually."
+        );
+      } else {
+        showError(
+          "Location Error",
+          locationError instanceof Error ? locationError.message : "Unable to get your current location. Retrying..."
+        );
+      }
+    } finally {
+      setIsLoadingLocation(false);
+    }
+  };
+
+  const handleSearchNavigation = () => {
+    try {
+      if (isLocationSet) {
+        router.push("/search");
+      } else {
+        showError("No Location Set", "Please set your location first to find nearby merchants.");
+      }
+    } catch (_error) {
+      console.error("Navigation error:", _error);
+      showError("Navigation Error", "Could not navigate to search. Please try again.");
+    }
+  };
+
+  const handleMerchantPress = useCallback((merchant: StoreLocation) => {
+    setSelectedMerchant(merchant);
+    setShowMerchantDetails(true);
+  }, [setSelectedMerchant, setShowMerchantDetails]);
+
+
+
+
+  return (
+    <ErrorBoundary>
+      <View style={styles.container}>
+        {/* Map Container */}
+        <Map
+          ref={mapRef}
+          provider={PROVIDER_GOOGLE}
+          style={styles.map}
+          region={region}
+          onRegionChangeComplete={debouncedHandleRegionChange}
+          onMapReady={handleMapReady}
+          customMapStyle={blueMapStyle}
+          showsUserLocation={isLocationSet === true}
+          showsMyLocationButton={isLocationSet === true}
+          zoomEnabled={true}
+          scrollEnabled={true}
+          rotateEnabled={false}
+          pitchEnabled={false}
+        >
+          {/* Merchant Markers */}
+          {storeLocations.map((merchant) => {
+            // Validate coordinates but don't default to 0,0
+            const lat = merchant.coords.lat;
+            const lng = merchant.coords.lng;
+
+            // Skip markers with invalid coordinates
+            if (!lat || !lng || lat === 0 || lng === 0 || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+              console.warn(`[Consumer] Invalid merchant coordinates:`, { lat, lng, merchantId: merchant.id });
+              return null;
+            }
+
+            return (
+              <Marker
+                key={merchant.id}
+                coordinate={{ latitude: lat, longitude: lng }}
+                onPress={() => handleMerchantPress(merchant)}
+              >
+                <MerchantMarker category={merchant.category} />
+              </Marker>
+            );
+          })}
+
+          {/* Driver Markers */}
+          {nearbyDrivers.map((driver) => {
+            // Validate coordinates but don't default to 0,0
+            const lat = driver.latitude;
+            const lng = driver.longitude;
+
+            // Skip markers with invalid coordinates
+            if (!lat || !lng || lat === 0 || lng === 0 || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+              console.warn(`[Consumer] Invalid driver coordinates:`, { lat, lng, driverId: driver.id });
+              return null;
+            }
+
+            return (
+              <Marker
+                key={driver.id}
+                coordinate={{ latitude: lat, longitude: lng }}
+              >
+                <DriverMarker status={driver.status as 'available' | 'busy' | 'offline'} />
+              </Marker>
+            );
+          })}
+
+          {/* User Location Marker - 3D Pin Style */}
+          {isLocationSet && region && (
+            <Marker
+              coordinate={{
+                latitude: region.latitude,
+                longitude: region.longitude
+              }}
+              rotation={userMovement.heading || 0}
+            >
+              <UserMarker
+                isMoving={userMovement.isMoving}
+                heading={userMovement.heading}
+              />
+            </Marker>
+          )}
+        </Map>
+
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
+            <Ionicons name="chevron-back" size={24} color={theme.colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.menuButton} onPress={toggleMenu}>
+            <Ionicons name="menu" size={24} color={theme.colors.primary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Search Container */}
+        {isLocationSet && (
+          <View style={styles.searchContainer}>
+            <View style={styles.searchInputContainer}>
+              <Ionicons name="search" size={20} color={theme.colors.textLight} style={styles.searchIcon} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search for merchants..."
+                placeholderTextColor={theme.colors.textLight}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                onFocus={handleSearchNavigation}
+              />
+
+            </View>
+          </View>
+        )}
+
+        {/* Location Setup Card */}
+        {isLocationSet === false && !hasShownLocationPrompt && (
+          <View style={styles.bottomCard}>
+            <View style={styles.locationIconContainer}>
+              <View style={styles.locationIconInner}>
+                <Ionicons name="location" size={40} color={theme.colors.primary} />
+              </View>
+            </View>
+            <Text style={styles.whereAreYouText}>Where are you?</Text>
+            <Text style={styles.descriptionText}>
+              We need your location to show nearby merchants and provide accurate delivery services.
+            </Text>
+            <View style={styles.buttonsContainer}>
+              <TouchableOpacity
+                style={styles.setAutomaticallyButton}
+                onPress={handleSetLocationAutomatically}
+                disabled={isLoadingLocation}
+              >
+                {isLoadingLocation ? (
+                  <ActivityIndicator color={theme.colors.white} />
+                ) : (
+                  <Text style={styles.setAutomaticallyText}>Set Location Automatically</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.setLaterButton} onPress={handleSetLocationLater}>
+                <Text style={styles.setLaterText}>Set Later</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {isLocationSet === false && hasShownLocationPrompt && (
+          <View style={styles.locationUnavailableBanner}>
+            <Ionicons name="location-outline" size={18} color={theme.colors.primaryDark} />
+            <Text style={styles.locationUnavailableText}>
+              Location is not set. Nearby merchants are unavailable.
+            </Text>
+            <TouchableOpacity onPress={handleSetLocationAutomatically}>
+              <Text style={styles.locationUnavailableAction}>Set location</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {isLocationSet && nearbyMerchantsError && (
+          <View style={styles.locationUnavailableBanner}>
+            <Text style={styles.locationUnavailableText}>{nearbyMerchantsError}</Text>
+            <TouchableOpacity onPress={() => loadNearbyMerchants(region.latitude, region.longitude, true)}>
+              <Text style={styles.locationUnavailableAction}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {isLocationSet && !nearbyMerchantsError && (nearbyMerchantsLoading || storeLocations.length === 0) && (
+          <View style={styles.locationUnavailableBanner}>
+            <Text style={styles.locationUnavailableText}>
+              {nearbyMerchantsLoading ? 'Loading nearby merchants…' : 'No merchants found nearby.'}
+            </Text>
+          </View>
+        )}
+
+        {/* Active Delivery Card */}
+        {activeDelivery && (
+          <View style={styles.floatingCard}>
+            <View style={styles.driverCardHeader}>
+              <View style={styles.driverAvatar}>
+                <Ionicons name="bicycle-outline" size={24} color={theme.colors.primary} />
+              </View>
+              <View style={styles.driverInfo}>
+                <Text style={styles.driverName}>
+                  {activeDelivery.driverName}
+                </Text>
+                <Text style={styles.driverStatus}>
+                  {activeDelivery.status.replace(/_/g, ' ')}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.driverCardBody}>
+              <View style={styles.distanceRow}>
+                <Text style={styles.distanceText}>
+                  {activeDelivery.driverLocation
+                    ? `Distance to you: ${homeLocationService.calculateDistance(
+                        activeDelivery.driverLocation.latitude,
+                        activeDelivery.driverLocation.longitude,
+                        region.latitude,
+                        region.longitude
+                      ).toFixed(1)} km`
+                    : 'Waiting for driver location'}
+                </Text>
+              </View>
+              <View style={styles.distanceRow}>
+                <Text style={styles.distanceText}>
+                  ETA: {activeDelivery.driverLocation
+                    ? calculateETA(
+                        activeDelivery.driverLocation.latitude,
+                        activeDelivery.driverLocation.longitude,
+                        region.latitude,
+                        region.longitude
+                      )
+                    : 'Calculating...'}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* Notification */}
+        {notificationMessage && (
+          <View style={styles.notification}>
+            <Text style={styles.notificationText}>{notificationMessage}</Text>
+          </View>
+        )}
+
+        {/* Sidebar Menu */}
+        {isSidebarOpen && (
+          <>
+            <TouchableOpacity style={styles.backdrop} onPress={closeSidebar} activeOpacity={1} />
+            <Animated.View
+              style={[
+                styles.sidebar,
+                {
+                  transform: [{ translateX: slideAnim }],
+                },
+              ]}
+            >
+              <View style={styles.sidebarHeader}>
+                <TouchableOpacity style={styles.closeButton} onPress={closeSidebar}>
+                  <Ionicons name="close" size={24} color="#666" />
+                </TouchableOpacity>
+                <View style={styles.profileSection}>
+                  <View style={styles.avatarContainer}>
+                    <Ionicons name="person-circle" size={60} color="#4682B4" />
+                  </View>
+                  <Text style={styles.userName}>{userName}</Text>
+                  <Text style={styles.userEmail}>{userEmail}</Text>
+                </View>
+              </View>
+
+              <ScrollView
+                style={styles.sidebarScrollView}
+                contentContainerStyle={styles.sidebarScrollContent}
+                showsVerticalScrollIndicator={false}
+                bounces={true}
+                scrollEventThrottle={16}
+              >
+                <View style={styles.menuList}>
+                  {[
+                    { label: "Profile", icon: "person-outline" },
+                    { label: "Favorites", icon: "heart-outline" },
+                    { label: "Orders", icon: "receipt-outline" },
+                    { label: "Notifications", icon: "notifications-outline" },
+                    { label: "Settings", icon: "settings-outline" },
+                    { label: "Support", icon: "help-circle-outline" },
+                  ].map((item) => (
+                    <TouchableOpacity
+                      key={item.label}
+                      style={styles.menuItem}
+                      onPress={() => handleMenuItemPress(item.label)}
+                    >
+                      <Ionicons name={item.icon as any} size={22} color="#666" />
+                      <Text style={styles.menuItemText}>{item.label}</Text>
+                      <Ionicons name="chevron-forward" size={20} color="#666" />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <View style={styles.sidebarFooter}>
+                  <TouchableOpacity
+                    style={styles.switchRoleButton}
+                    onPress={() => handleMenuItemPress("Switch to Driver")}
+                  >
+                    <Ionicons name="car-sport-outline" size={20} color="#4682B4" />
+                    <Text style={styles.switchRoleText}>Switch to Driver</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.switchRoleButton}
+                    onPress={() => handleMenuItemPress("Switch to Merchant")}
+                  >
+                    <Ionicons name="storefront-outline" size={20} color="#4682B4" />
+                    <Text style={styles.switchRoleText}>Switch to Merchant</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
+                    <Ionicons name="log-out-outline" size={20} color="#e74c3c" />
+                    <Text style={styles.signOutText}>Sign Out</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </Animated.View>
+          </>
+        )}
+
+        {/* Error Overlay */}
+        {mapError && (
+          <View style={styles.errorContainer}>
+            <View style={styles.errorContent}>
+              <Text style={styles.errorTitle}>Map Error</Text>
+              <Text style={styles.errorMessage}>
+                Unable to load the map. Please check your internet connection and try again.
+              </Text>
+              <TouchableOpacity style={styles.retryButton} onPress={() => setMapError(false)}>
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Merchant Details Modal */}
+        {showMerchantDetails && selectedMerchant && (
+          <MerchantDetailsModal
+            visible={showMerchantDetails}
+            merchant={selectedMerchant}
+            onClose={() => setShowMerchantDetails(false)}
+            onOrderNow={() => {
+              router.push(`/merchant/${selectedMerchant.id}/menu`);
+            }}
+            onGetDirections={() => {
+              const url = `https://www.google.com/maps/dir/?api=1&destination=${selectedMerchant.coords.lat},${selectedMerchant.coords.lng}`;
+              Linking.openURL(url);
+            }}
+          />
+        )}
+      </View>
+    </ErrorBoundary>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    position: 'relative',
+    backgroundColor: theme.colors.background,
+  },
+  map: {
+    width: '100%',
+    height: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
+  searchContainer: {
+    position: 'absolute',
+    left: getResponsivePadding(),
+    right: getResponsivePadding(),
+    bottom: Math.max(80, height * 0.12),
+    zIndex: 10,
+  },
+  searchInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.white,
+    borderRadius: getResponsiveSize(30),
+    paddingHorizontal: getResponsivePadding(),
+    paddingVertical: getResponsiveSize(12),
+    ...theme.shadows.medium,
+  },
+  searchIcon: {
+    marginRight: 10,
+  },
+  searchInput: {
+    flex: 1,
+    height: 40,
+    fontFamily: theme.typography.regular,
+    fontSize: 14,
+  },
+  filterButton: {
+    padding: 8,
+  },
+  header: {
+    position: 'absolute',
+    top: 50,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    zIndex: 10,
+  },
+  backButton: {
+    width: getResponsiveSize(40),
+    height: getResponsiveSize(40),
+    backgroundColor: theme.colors.white,
+    borderRadius: getResponsiveSize(20),
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...theme.shadows.small,
+  },
+  menuButton: {
+    width: getResponsiveSize(40),
+    height: getResponsiveSize(40),
+    backgroundColor: theme.colors.white,
+    borderRadius: getResponsiveSize(20),
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...theme.shadows.small,
+  },
+  bottomCard: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    minHeight: Math.min(400, height * 0.5),
+    maxHeight: height * 0.7,
+    backgroundColor: theme.colors.white,
+    borderTopLeftRadius: getResponsiveSize(25),
+    borderTopRightRadius: getResponsiveSize(25),
+    ...theme.shadows.medium,
+    alignItems: 'center',
+    paddingTop: getResponsiveSize(60),
+    paddingBottom: getResponsivePadding() * 2,
+    paddingHorizontal: getResponsivePadding(),
+    zIndex: 20,
+  },
+  locationIconContainer: {
+    position: 'absolute',
+    top: -30,
+    width: 80,
+    height: 80,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...theme.shadows.medium,
+  },
+  locationIconInner: {
+    width: 50,
+    height: 50,
+    backgroundColor: theme.colors.white,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  globeIcon: {
+    width: 25,
+    height: 25,
+  },
+  locationUnavailableBanner: {
+    position: 'absolute',
+    top: 110,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: theme.colors.white,
+    ...theme.shadows.small,
+  },
+  locationUnavailableText: {
+    flex: 1,
+    color: theme.colors.text,
+    fontSize: 12,
+  },
+  locationUnavailableAction: {
+    color: theme.colors.primary,
+    fontWeight: '700',
+  },
+  whereAreYouText: {
+    color: theme.colors.primaryDark,
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 15,
+    textAlign: 'center',
+    fontFamily: theme.typography.bold,
+  },
+  descriptionText: {
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '200',
+    marginBottom: 30,
+    textAlign: 'center',
+    lineHeight: 20,
+    fontFamily: theme.typography.light,
+  },
+  buttonsContainer: {
+    width: '100%',
+    maxWidth: 300,
+    gap: 15,
+  },
+  setAutomaticallyButton: {
+    width: '100%',
+    height: 50,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...theme.shadows.small,
+  },
+  setAutomaticallyText: {
+    color: theme.colors.white,
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  setLaterButton: {
+    width: '100%',
+    height: 50,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    borderRadius: 25,
+    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setLaterText: {
+    color: theme.colors.text,
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  sidebar: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: sidebarWidth,
+    height: "100%",
+    backgroundColor: "#fff",
+    zIndex: 1001,
+    boxShadow: '2px 0px 8px rgba(0, 0, 0, 0.25)',
+    elevation: 10,
+  },
+  sidebarScrollView: {
+    flex: 1,
+  },
+  sidebarScrollContent: {
+    flexGrow: 1,
+    paddingBottom: 20,
+  },
+  sidebarHeader: {
+    paddingTop: 50,
+    paddingBottom: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f0f0f0",
+    backgroundColor: "#fff",
+  },
+  profileSection: {
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  avatarContainer: {
+    marginBottom: 15,
+  },
+  userName: {
+    color: theme.colors.text,
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 5,
+    fontFamily: theme.typography.semiBold,
+  },
+  userEmail: {
+    color: theme.colors.textLight,
+    fontSize: 13,
+    fontFamily: theme.typography.regular,
+  },
+  menuList: {
+    paddingVertical: 10,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 15,
+    paddingHorizontal: 25,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0, 0, 0, 0.05)',
+    gap: 15,
+  },
+  menuItemText: {
+    flex: 1,
+    color: theme.colors.text,
+    fontSize: 16,
+    fontFamily: theme.typography.medium,
+  },
+  sidebarFooter: {
+    borderTopWidth: 1,
+    borderTopColor: "#f0f0f0",
+    paddingVertical: 15,
+    paddingHorizontal: 20,
+    marginTop: 20,
+  },
+  switchRoleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    gap: 10,
+  },
+  switchRoleText: {
+    color: theme.colors.primary,
+    fontSize: 16,
+    fontFamily: theme.typography.medium,
+  },
+  signOutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    gap: 10,
+  },
+  signOutText: {
+    color: theme.colors.error,
+    fontSize: 16,
+    fontFamily: theme.typography.medium,
+  },
+  setAutomaticallyButtonText: {
+    color: theme.colors.white,
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  setLaterButtonText: {
+    color: theme.colors.primary,
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  menuOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: theme.colors.overlay,
+    zIndex: 999,
+  },
+  errorContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: theme.colors.overlay,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 30,
+  },
+  errorContent: {
+    backgroundColor: theme.colors.white,
+    padding: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    maxWidth: 280,
+    marginHorizontal: 20,
+  },
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: theme.colors.error,
+    marginBottom: 10,
+    fontFamily: theme.typography.semiBold,
+  },
+  errorMessage: {
+    fontSize: 14,
+    color: theme.colors.textLight,
+    textAlign: 'center',
+    marginBottom: 20,
+    fontFamily: theme.typography.regular,
+  },
+  retryButton: {
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 10,
+    paddingHorizontal: 30,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: theme.colors.white,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  filterModalContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: theme.colors.overlay,
+  },
+  filterModal: {
+    backgroundColor: theme.colors.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    paddingBottom: 30,
+    maxHeight: '80%',
+  },
+  filterModalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: theme.colors.text,
+    marginBottom: 20,
+    fontFamily: theme.typography.semiBold,
+    textAlign: 'center',
+  },
+  filterOption: {
+    marginBottom: 20,
+  },
+  filterOptionText: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: theme.colors.text,
+    marginBottom: 10,
+    fontFamily: theme.typography.medium,
+  },
+  filterOptionValues: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterChip: {
+    backgroundColor: '#f0f8ff',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#b3d9ff',
+  },
+  filterChipText: {
+    fontSize: 12,
+    color: theme.colors.primary,
+    fontFamily: theme.typography.medium,
+  },
+  ratingStars: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  filterModalButtons: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+  },
+  filterModalButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  filterModalButtonOutline: {
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    backgroundColor: 'transparent',
+  },
+  filterModalButtonOutlineText: {
+    color: theme.colors.primary,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  filterModalButtonFilled: {
+    backgroundColor: theme.colors.primary,
+  },
+  filterModalButtonFilledText: {
+    color: theme.colors.white,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  notification: {
+    position: 'absolute',
+    top: 120,
+    left: 20,
+    right: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    borderRadius: 12,
+    padding: 16,
+    zIndex: 15,
+    ...theme.shadows.medium,
+  },
+  notificationText: {
+    color: theme.colors.white,
+    fontSize: 14,
+    fontFamily: theme.typography.medium,
+    textAlign: 'center',
+  },
+  floatingCard: {
+    position: 'absolute',
+    bottom: 180,
+    left: 20,
+    right: 20,
+    backgroundColor: theme.colors.white,
+    borderRadius: 16,
+    padding: 16,
+    zIndex: 20,
+    ...theme.shadows.medium,
+  },
+  driverCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  driverAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: theme.colors.boltBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  driverInfo: {
+    flex: 1,
+  },
+  driverName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: theme.colors.text,
+    fontFamily: theme.typography.semiBold,
+    marginBottom: 2,
+  },
+  driverStatus: {
+    fontSize: 14,
+    color: theme.colors.textLight,
+    fontFamily: theme.typography.regular,
+  },
+  driverCardBody: {
+    gap: 8,
+  },
+  distanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  distanceText: {
+    fontSize: 14,
+    color: theme.colors.text,
+    fontFamily: theme.typography.medium,
+  },
+  driverMarker: {
+    backgroundColor: theme.colors.white,
+    borderRadius: 20,
+    padding: 8,
+    ...theme.shadows.small,
+    zIndex: 100,
+    position: 'relative',
+  },
+  driverMarkerIcon: {
+    width: 24,
+    height: 24,
+  },
+  userLocationPin: {
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    width: 50,
+    height: 60,
+    zIndex: 200, // User marker on top
+    position: 'relative',
+  },
+  pinTop: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: theme.colors.white,
+    ...theme.shadows.medium,
+    elevation: 8,
+    boxShadow: `0px 4px 8px ${theme.colors.primary}40`, // 40 is the hex for 0.4 opacity
+  },
+  pinPoint: {
+    width: 0,
+    height: 0,
+    backgroundColor: 'transparent',
+    borderStyle: 'solid',
+    borderLeftWidth: 8,
+    borderRightWidth: 8,
+    borderTopWidth: 12,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: theme.colors.primary,
+    marginTop: -2,
+  },
+  pinShadow: {
+    width: 20,
+    height: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    marginTop: 2,
+  },
+  merchantMarker: {
+    backgroundColor: theme.colors.white,
+    borderRadius: 20,
+    padding: 8,
+    ...theme.shadows.small,
+    zIndex: 50, // Merchants below drivers and user
+    position: 'relative',
+  },
+  merchantMarkerIcon: {
+    width: 24,
+    height: 24,
+  },
+  statusIndicator: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: theme.colors.white,
+  },
+  testDeliveryButton: {
+    position: 'absolute',
+    bottom: 120,
+    right: 20,
+    backgroundColor: theme.colors.boltBlue,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 25,
+    zIndex: 20,
+    ...theme.shadows.medium,
+  },
+  testDeliveryText: {
+    color: theme.colors.white,
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: theme.typography.semiBold,
+  },
+  activeOrderWidget: {
+    backgroundColor: '#e3f2fd',
+    borderRadius: 15,
+    padding: 15,
+    marginBottom: 20,
+    borderLeftWidth: 4,
+    borderLeftColor: '#4682B4',
+  },
+  activeOrderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+    gap: 8,
+  },
+  activeOrderTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#0c1a2a',
+  },
+  activeOrderStatus: {
+    fontSize: 14,
+    color: '#555',
+    marginBottom: 10,
+  },
+  trackButton: {
+    backgroundColor: '#4682B4',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  trackButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  quickActions: {
+    marginBottom: 20,
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    zIndex: 1,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: theme.colors.overlay,
+  },
+  merchantDetailsModal: {
+    backgroundColor: theme.colors.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '80%',
+    minHeight: '50%',
+    ...theme.shadows.large,
+  },
+  merchantDetailsHeader: {
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  merchantDetailsTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  merchantDetailsTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: theme.colors.text,
+    flex: 1,
+    fontFamily: theme.typography.semiBold,
+  },
+  closeButton: {
+    padding: 4,
+  },
+  merchantDetailsMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusText: {
+    fontSize: 14,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  ratingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  ratingText: {
+    fontSize: 14,
+    color: theme.colors.text,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  merchantDetailsContent: {
+    flex: 1,
+    padding: 20,
+  },
+  merchantDetailsSection: {
+    marginBottom: 20,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: theme.colors.text,
+    fontFamily: theme.typography.semiBold,
+  },
+  merchantAddress: {
+    fontSize: 14,
+    color: theme.colors.text,
+    lineHeight: 20,
+    fontFamily: theme.typography.regular,
+  },
+  merchantDistance: {
+    fontSize: 12,
+    color: theme.colors.textLight,
+    marginTop: 4,
+    fontFamily: theme.typography.regular,
+  },
+  merchantCategory: {
+    fontSize: 14,
+    color: theme.colors.text,
+    fontFamily: theme.typography.regular,
+  },
+  merchantPhone: {
+    fontSize: 14,
+    color: theme.colors.primary,
+    fontFamily: theme.typography.regular,
+  },
+  merchantDescription: {
+    fontSize: 14,
+    color: theme.colors.text,
+    lineHeight: 20,
+    fontFamily: theme.typography.regular,
+  },
+  merchantDetailsActions: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 20,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  merchantActionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 12,
+    gap: 8,
+  },
+  directionsButton: {
+    backgroundColor: theme.colors.white,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+  },
+  directionsButtonText: {
+    color: theme.colors.primary,
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+  orderButton: {
+    backgroundColor: theme.colors.primary,
+  },
+  orderButtonText: {
+    color: theme.colors.white,
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: theme.typography.medium,
+  },
+});
+
+export default function ConsumerHomeScreen() {
+  return (
+    <ErrorBoundary>
+      <AlertProvider>
+        <HomeRoleGate role="consumer">
+          <ConsumerHomeContent />
+        </HomeRoleGate>
+      </AlertProvider>
+    </ErrorBoundary>
+  );
+}
