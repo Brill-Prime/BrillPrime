@@ -10,6 +10,7 @@ export const MAX_AUTH_NAME_LENGTH = 100;
 export const MAX_AUTH_EMAIL_LENGTH = 254;
 export const MAX_AUTH_PASSWORD_LENGTH = 128;
 export const MAX_AUTH_PHONE_LENGTH = 11;
+export const MIN_AUTH_PASSWORD_LENGTH = 12;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -37,12 +38,21 @@ export function validateSignUpForm(values: SignUpFormValues): string | null {
     return 'Please enter a valid phone number';
   }
 
-  if (values.password.length < 6) {
-    return 'Password must be at least 6 characters';
+  if (values.password.length < MIN_AUTH_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_AUTH_PASSWORD_LENGTH} characters`;
   }
 
   if (values.password.length > MAX_AUTH_PASSWORD_LENGTH) {
     return `Password must be ${MAX_AUTH_PASSWORD_LENGTH} characters or fewer`;
+  }
+
+  if (
+    !/[a-z]/.test(values.password) ||
+    !/[A-Z]/.test(values.password) ||
+    !/\d/.test(values.password) ||
+    !/[^A-Za-z0-9]/.test(values.password)
+  ) {
+    return 'Password must include uppercase, lowercase, number, and symbol';
   }
 
   if (values.password !== values.confirmPassword) {
@@ -77,12 +87,21 @@ export function validatePasswordResetForm(
     return 'Please enter a new password';
   }
 
-  if (password.length < 6) {
-    return 'Password must be at least 6 characters';
+  if (password.length < MIN_AUTH_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_AUTH_PASSWORD_LENGTH} characters`;
   }
 
   if (password.length > MAX_AUTH_PASSWORD_LENGTH) {
     return `Password must be ${MAX_AUTH_PASSWORD_LENGTH} characters or fewer`;
+  }
+
+  if (
+    !/[a-z]/.test(password) ||
+    !/[A-Z]/.test(password) ||
+    !/\d/.test(password) ||
+    !/[^A-Za-z0-9]/.test(password)
+  ) {
+    return 'Password must include uppercase, lowercase, number, and symbol';
   }
 
   if (password !== confirmPassword) {

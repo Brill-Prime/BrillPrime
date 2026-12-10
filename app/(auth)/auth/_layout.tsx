@@ -36,6 +36,13 @@ export default function AuthLayout() {
         }}
       />
       <Stack.Screen
+        name="verification-pending"
+        options={{
+          title: 'Verification Pending',
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
         name="forgot-password"
         options={{
           title: 'Forgot Password',

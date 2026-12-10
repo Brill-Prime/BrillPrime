@@ -41,6 +41,7 @@ describe('startup route guard', () => {
         hasSession: true,
         onboardingCompleted: false,
         role: 'merchant',
+        verificationStatus: 'approved',
       }),
     ).toBe('/app-entry');
   });
@@ -51,6 +52,7 @@ describe('startup route guard', () => {
         hasSession: true,
         onboardingCompleted: true,
         role: null,
+        verificationStatus: null,
       }),
     ).toBe('/auth/role-selection');
   });
@@ -58,13 +60,29 @@ describe('startup route guard', () => {
   it.each(['consumer', 'merchant', 'driver'] as const)(
     'routes a valid %s session to app entry',
     (role) => {
+      const verificationStatus = role === 'consumer' ? 'not_required' : 'approved';
       expect(
         getGuardDestination({
           hasSession: true,
           onboardingCompleted: true,
           role,
+          verificationStatus,
         }),
       ).toBe('/app-entry');
+    },
+  );
+
+  it.each(['merchant', 'driver'] as const)(
+    'routes a pending %s account to verification pending',
+    (role) => {
+      expect(
+        getGuardDestination({
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+          verificationStatus: 'pending',
+        }),
+      ).toBe('/auth/verification-pending');
     },
   );
 
@@ -95,6 +113,7 @@ describe('startup route guard', () => {
         hasSession: true,
         onboardingCompleted: true,
         role: 'consumer',
+        verificationStatus: 'not_required',
       }),
     ).toBeNull();
   });
@@ -181,8 +200,8 @@ describe('auth form validation', () => {
     fullName: 'Taylor Example',
     email: 'taylor@example.com',
     phone: '1234567890',
-    password: 'strongpass',
-    confirmPassword: 'strongpass',
+    password: 'StrongPass1!',
+    confirmPassword: 'StrongPass1!',
   };
 
   it('accepts a complete signup form and rejects invalid required fields', () => {
@@ -197,7 +216,7 @@ describe('auth form validation', () => {
       'Please enter a valid phone number',
     );
     expect(validateSignUpForm({ ...validSignUp, password: '12345' })).toBe(
-      'Password must be at least 6 characters',
+      'Password must be at least 12 characters',
     );
     expect(validateSignUpForm({ ...validSignUp, confirmPassword: 'different' })).toBe(
       'Passwords do not match',
@@ -246,12 +265,12 @@ describe('auth form validation', () => {
   });
 
   it('validates password-reset rules and confirmation', () => {
-    expect(validatePasswordResetForm('strongpass', 'strongpass')).toBeNull();
+    expect(validatePasswordResetForm('StrongPass1!', 'StrongPass1!')).toBeNull();
     expect(validatePasswordResetForm('', '')).toBe('Please enter a new password');
     expect(validatePasswordResetForm('short', 'short')).toBe(
-      'Password must be at least 6 characters',
+      'Password must be at least 12 characters',
     );
-    expect(validatePasswordResetForm('strongpass', 'different')).toBe(
+    expect(validatePasswordResetForm('StrongPass1!', 'Different1!')).toBe(
       'Passwords do not match',
     );
     expect(validatePasswordResetForm('x'.repeat(129), 'x'.repeat(129))).toBe(

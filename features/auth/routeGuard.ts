@@ -1,14 +1,17 @@
 export type UserRole = 'consumer' | 'merchant' | 'driver';
+export type VerificationStatus = 'not_required' | 'pending' | 'approved';
 
 export type GuardDestination =
   | '/onboarding/screen1'
   | '/auth/role-selection'
+  | '/auth/verification-pending'
   | '/app-entry';
 
 export interface GuardState {
   hasSession: boolean;
   onboardingCompleted: boolean;
   role: UserRole | null;
+  verificationStatus?: VerificationStatus | null;
 }
 
 export function isUserRole(value: unknown): value is UserRole {
@@ -19,9 +22,14 @@ export function getGuardDestination({
   hasSession,
   onboardingCompleted,
   role,
+  verificationStatus,
 }: GuardState): GuardDestination {
-  if (hasSession && role) {
+  if (hasSession && isAuthorizedRole(role, verificationStatus)) {
     return '/app-entry';
+  }
+
+  if (hasSession && role && (role === 'merchant' || role === 'driver')) {
+    return '/auth/verification-pending';
   }
 
   if (!hasSession && !onboardingCompleted) {
@@ -29,6 +37,19 @@ export function getGuardDestination({
   }
 
   return '/auth/role-selection';
+}
+
+export function isAuthorizedRole(
+  role: UserRole | null,
+  verificationStatus: VerificationStatus | null | undefined,
+): boolean {
+  if (role === 'consumer') {
+    return verificationStatus === 'not_required';
+  }
+  return (
+    (role === 'merchant' || role === 'driver') &&
+    verificationStatus === 'approved'
+  );
 }
 
 export function getGuardRedirect(
@@ -43,8 +64,18 @@ export function getGuardRedirect(
     return null;
   }
 
-  if (state.hasSession && state.role) {
+  if (state.hasSession && isAuthorizedRole(state.role, state.verificationStatus)) {
     return currentPath === '/app-entry' ? null : '/app-entry';
+  }
+
+  if (
+    state.hasSession &&
+    state.role &&
+    (state.role === 'merchant' || state.role === 'driver')
+  ) {
+    return currentPath === '/auth/verification-pending'
+      ? null
+      : '/auth/verification-pending';
   }
 
   if (state.hasSession) {
