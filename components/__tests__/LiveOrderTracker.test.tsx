@@ -16,13 +16,36 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     multiSet: jest.fn().mockResolvedValue(undefined),
   },
 }));
-jest.mock('../../services/locationService');
-jest.mock('../../services/orderService');
+jest.mock(
+  '../../services/locationService',
+  () => ({
+    locationService: {
+      startLiveTracking: jest.fn(),
+      stopLiveTracking: jest.fn(),
+      onLocationUpdate: jest.fn(),
+      getLiveLocation: jest.fn(),
+      getCurrentLocation: jest.fn(),
+      subscribeToDriverLocation: jest.fn(),
+      calculateDistance: jest.fn(),
+    },
+  }),
+  { virtual: true },
+);
+jest.mock(
+  '../../services/orderService',
+  () => ({
+    orderService: {
+      trackOrder: jest.fn(),
+      subscribeToOrderUpdates: jest.fn(),
+    },
+  }),
+  { virtual: true },
+);
 jest.mock('../../config/firebase', () => ({
   auth: null,
   db: null,
   storage: null,
-}));
+}), { virtual: true });
 jest.mock('../../config/supabase', () => ({
   supabase: {
     channel: jest.fn(() => ({
@@ -31,7 +54,7 @@ jest.mock('../../config/supabase', () => ({
     })),
     removeChannel: jest.fn(),
   },
-}));
+}), { virtual: true });
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: jest.fn(),
@@ -55,6 +78,9 @@ jest.mock('../Map', () => {
   };
 });
 jest.mock('../CommunicationModal', () => 'CommunicationModal');
+jest.mock('../../utils/googleMaps', () => ({
+  calculateETA: jest.fn().mockResolvedValue({ eta: '10 min', distance: '5 km' }),
+}), { virtual: true });
 
 describe('LiveOrderTracker', () => {
   const mockOrderId = 'order-123';
@@ -110,7 +136,7 @@ describe('LiveOrderTracker', () => {
       const mockUnsubscribe = jest.fn();
       (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(mockUnsubscribe);
 
-      const { unmount } = render(
+      const { unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="consumer"
@@ -124,12 +150,12 @@ describe('LiveOrderTracker', () => {
       });
 
       // Fast-forward to ensure interval is set
-      act(() => {
+      await act(async () => {
         jest.advanceTimersByTime(1000);
       });
 
       // Unmount component
-      unmount();
+      await unmount();
 
       // Verify cleanup was called
       expect(mockUnsubscribe).toHaveBeenCalled();
@@ -140,7 +166,7 @@ describe('LiveOrderTracker', () => {
       const mockUnsubscribe = jest.fn();
       (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(mockUnsubscribe);
 
-      const { rerender, unmount } = render(
+      const { rerender, unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="consumer"
@@ -154,7 +180,7 @@ describe('LiveOrderTracker', () => {
       });
 
       // Change order ID (triggers cleanup and restart)
-      rerender(
+      await rerender(
         <LiveOrderTracker
           orderId="order-456"
           userRole="consumer"
@@ -167,14 +193,14 @@ describe('LiveOrderTracker', () => {
         expect(mockUnsubscribe).toHaveBeenCalled();
       });
 
-      unmount();
+      await unmount();
     });
 
     it('should not create memory leak with multiple interval calls', async () => {
       const mockUnsubscribe = jest.fn();
       (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(mockUnsubscribe);
 
-      const { unmount } = render(
+      const { unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="consumer"
@@ -188,7 +214,7 @@ describe('LiveOrderTracker', () => {
       });
 
       // Simulate multiple interval executions
-      act(() => {
+      await act(async () => {
         jest.advanceTimersByTime(15000); // 3 intervals at 5 seconds each
       });
 
@@ -196,12 +222,12 @@ describe('LiveOrderTracker', () => {
       expect(locationService.getLiveLocation).toHaveBeenCalled();
 
       // Unmount and verify cleanup
-      unmount();
+      await unmount();
       expect(mockUnsubscribe).toHaveBeenCalled();
 
       // Advance timers after unmount - interval should not fire
       const callCountBeforeUnmount = (locationService.getLiveLocation as jest.Mock).mock.calls.length;
-      act(() => {
+      await act(async () => {
         jest.advanceTimersByTime(10000);
       });
       
@@ -210,7 +236,7 @@ describe('LiveOrderTracker', () => {
     });
 
     it('should handle driver role without memory leaks', async () => {
-      const { unmount } = render(
+      const { unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="driver"
@@ -224,7 +250,7 @@ describe('LiveOrderTracker', () => {
       });
 
       // Unmount component
-      unmount();
+      await unmount();
 
       // Verify cleanup was called
       expect(locationService.stopLiveTracking).toHaveBeenCalled();
@@ -233,7 +259,7 @@ describe('LiveOrderTracker', () => {
 
   describe('Tracking Functionality', () => {
     it('should start tracking for consumer role', async () => {
-      render(
+      await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="consumer"
@@ -247,7 +273,7 @@ describe('LiveOrderTracker', () => {
     });
 
     it('should start tracking for driver role', async () => {
-      render(
+      await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="driver"
@@ -261,7 +287,7 @@ describe('LiveOrderTracker', () => {
     });
 
     it('should poll driver location at regular intervals', async () => {
-      render(
+      await render(
         <LiveOrderTracker
           orderId={mockOrderId}
           userRole="consumer"
@@ -275,7 +301,7 @@ describe('LiveOrderTracker', () => {
       });
 
       // Fast-forward time to trigger interval
-      act(() => {
+      await act(async () => {
         jest.advanceTimersByTime(5000);
       });
 

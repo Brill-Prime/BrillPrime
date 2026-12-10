@@ -16,7 +16,7 @@ function jsonResponse(body: unknown, status: number): Response {
   });
 }
 
-Deno.serve(async (request: Request) => {
+export async function handleRequest(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -27,14 +27,6 @@ Deno.serve(async (request: Request) => {
   const authorization = request.headers.get('Authorization');
   if (!authorization?.startsWith('Bearer ')) {
     return jsonResponse({ error: 'Authentication is required.' }, 401);
-  }
-
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
-    console.error('Required Supabase Edge Function environment is not configured.');
-    return jsonResponse({ error: 'Authentication service is unavailable.' }, 500);
   }
 
   let payload: unknown;
@@ -50,6 +42,14 @@ Deno.serve(async (request: Request) => {
       : null;
   if (!allowedRoles.includes(requestedRole as UserRole)) {
     return jsonResponse({ error: 'The requested role is not supported.' }, 400);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    console.error('Required Supabase Edge Function environment is not configured.');
+    return jsonResponse({ error: 'Authentication service is unavailable.' }, 500);
   }
 
   const userClient = createClient(supabaseUrl, anonKey, {
@@ -126,4 +126,8 @@ Deno.serve(async (request: Request) => {
     { role: updatedProfile.role, verificationStatus: updatedProfile.verification_status },
     200,
   );
-});
+}
+
+if (import.meta.main) {
+  Deno.serve(handleRequest);
+}
