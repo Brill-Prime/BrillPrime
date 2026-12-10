@@ -59,11 +59,23 @@ export interface ActiveHomeDelivery {
 
 export interface MerchantHomeData {
   merchant: HomeMerchant;
+  totalOrders: number;
   activeOrders: number;
   todaysSales: number;
 }
 
 export interface DriverHomeData {
+  driver: HomeDriver;
+  orders: HomeOrder[];
+}
+
+export interface ConsumerDashboardData {
+  totalOrders: number;
+  totalSpent: number;
+  activeOrders: number;
+}
+
+export interface DriverDashboardData {
   driver: HomeDriver;
   orders: HomeOrder[];
 }
@@ -131,6 +143,26 @@ function toLocalDayStartIso(): string {
 }
 
 export const homeDataService = {
+  async getConsumerDashboardData(userId: string): Promise<ConsumerDashboardData> {
+    const { data: orders, error } = await getClient()
+      .from('orders')
+      .select('status, total_amount')
+      .eq('user_id', userId)
+      .returns<Pick<HomeOrder, 'status' | 'total_amount'>[]>();
+    ensureNoError(error);
+
+    const rows = orders ?? [];
+    const completedStatuses = new Set(['delivered', 'completed']);
+    const activeStatuses = new Set(['pending', 'accepted', 'preparing', 'ready', 'in_transit']);
+    return {
+      totalOrders: rows.length,
+      totalSpent: rows
+        .filter((order) => completedStatuses.has(order.status.toLowerCase()))
+        .reduce((sum, order) => sum + Number(order.total_amount || 0), 0),
+      activeOrders: rows.filter((order) => activeStatuses.has(order.status.toLowerCase())).length,
+    };
+  },
+
   async getNearbyMerchants(latitude: number, longitude: number, radiusKm = 50): Promise<HomeMerchant[]> {
     const latitudeDelta = radiusKm / 111.32;
     const longitudeDelta = radiusKm / (111.32 * Math.max(Math.cos(latitude * Math.PI / 180), 0.01));
@@ -202,7 +234,11 @@ export const homeDataService = {
     if (!merchant) throw new Error('Merchant profile is unavailable.');
 
     const activeStatuses = new Set(['pending', 'accepted', 'preparing', 'ready', 'in_transit']);
-    const [activeResult, salesResult] = await Promise.all([
+    const [totalResult, activeResult, salesResult] = await Promise.all([
+      getClient()
+        .from('orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('merchant_id', merchant.id),
       getClient()
         .from('orders')
         .select('status')
@@ -217,14 +253,16 @@ export const homeDataService = {
         .gte('delivered_at', toLocalDayStartIso())
         .returns<Pick<HomeOrder, 'total_amount'>[]>(),
     ]);
+    ensureNoError(totalResult.error);
     ensureNoError(activeResult.error);
     ensureNoError(salesResult.error);
 
     const activeOrders = activeResult.data?.length ?? 0;
+    const totalOrders = totalResult.count ?? 0;
     const todaysSales = (salesResult.data ?? [])
       .reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
 
-    return { merchant, activeOrders, todaysSales };
+    return { merchant, totalOrders, activeOrders, todaysSales };
   },
 
   async getDriverHomeData(userId: string): Promise<DriverHomeData> {
@@ -247,6 +285,27 @@ export const homeDataService = {
     if (!driverResult.data) throw new Error('Driver profile is unavailable.');
 
     return { driver: driverResult.data, orders: assignedResult.data ?? [] };
+  },
+
+  async getDriverDashboardData(userId: string): Promise<DriverDashboardData> {
+    const [driverResult, ordersResult] = await Promise.all([
+      getClient()
+        .from('drivers')
+        .select('id, user_id, is_available, rating, total_deliveries, vehicle_type, vehicle_plate')
+        .eq('user_id', userId)
+        .maybeSingle<HomeDriver>(),
+      getClient()
+        .from('orders')
+        .select('id, order_number, user_id, merchant_id, driver_id, status, total_amount, delivery_fee, delivery_address, delivery_latitude, delivery_longitude, created_at, updated_at, delivered_at')
+        .eq('driver_id', userId)
+        .order('created_at', { ascending: false })
+        .returns<HomeOrder[]>(),
+    ]);
+    ensureNoError(driverResult.error);
+    ensureNoError(ordersResult.error);
+    if (!driverResult.data) throw new Error('Driver profile is unavailable.');
+
+    return { driver: driverResult.data, orders: ordersResult.data ?? [] };
   },
 
   async getUnreadNotificationCount(userId: string): Promise<number> {
@@ -319,6 +378,25 @@ export const homeDataService = {
   subscribeToDriverHomeChanges(userId: string, onChange: () => void): () => void {
     const unsubscribeOrders = subscribeToChanges(`home:driver-orders:${userId}`, 'orders', undefined, onChange);
     const unsubscribeDriver = subscribeToChanges(`home:driver-profile:${userId}`, 'drivers', `user_id=eq.${userId}`, onChange);
+    return () => {
+      unsubscribeOrders();
+      unsubscribeDriver();
+    };
+  },
+
+  subscribeToDriverDashboardChanges(userId: string, onChange: () => void): () => void {
+    const unsubscribeOrders = subscribeToChanges(
+      `dashboard:driver-orders:${userId}`,
+      'orders',
+      `driver_id=eq.${userId}`,
+      onChange,
+    );
+    const unsubscribeDriver = subscribeToChanges(
+      `dashboard:driver-profile:${userId}`,
+      'drivers',
+      `user_id=eq.${userId}`,
+      onChange,
+    );
     return () => {
       unsubscribeOrders();
       unsubscribeDriver();

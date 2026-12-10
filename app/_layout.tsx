@@ -66,6 +66,9 @@ export default function RootLayout() {
               <Stack.Screen name="home/consumer" />
               <Stack.Screen name="home/merchant" />
               <Stack.Screen name="home/driver" />
+              <Stack.Screen name="dashboard/consumer" />
+              <Stack.Screen name="dashboard/merchant" />
+              <Stack.Screen name="dashboard/driver" />
             </Stack>
           </SafeAreaProvider>
         </HomeAuthProvider>
