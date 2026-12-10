@@ -15,7 +15,7 @@ The Expo Router screens remain at their existing paths and retain their current 
 
 ## Dependencies and flow
 
-- `lib/supabase.ts` creates the Supabase client from `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`, normalized by `lib/supabaseConfig.ts`. It configures AsyncStorage-backed session persistence. `AuthStatusProvider` starts and stops token refresh with React Native app foreground/background transitions.
+- `lib/supabase.ts` creates the Supabase client from `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`, normalized by `lib/supabaseConfig.ts`. Native sessions use SecureStore; web uses AsyncStorage. `AuthStatusProvider` starts and stops token refresh with React Native app foreground/background transitions.
 - The client uses Supabase Auth password signup/sign-in, OAuth for Google/Apple/Facebook, password reset, verification resend, session restoration, and deep-link code/OTP exchange. `expo-linking` handles inbound links; `expo-web-browser` runs OAuth in an auth session and returns to the same callback URI.
 - Password reset requests redirect to `brillprime://auth/reset-password`; the provider validates the recovery callback/session before the reset screen permits a password update. The Supabase Auth URL allowlist must include this redirect.
 - Auth profile operations read `public.profiles` (`id`, `role`, `verification_status`). The schema, trigger, RLS, and role/status constraints are defined in `supabase/migrations/20261207000000_auth_profiles.sql`; server-side signup metadata validation and trigger execution permissions are in `supabase/migrations/20261207001000_auth_profile_metadata_validation.sql` and `supabase/migrations/20261207002000_auth_trigger_execution.sql`.
