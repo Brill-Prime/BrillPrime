@@ -32,7 +32,7 @@ The Expo Router screens remain at their existing paths and retain their current 
 - Signup verification currently uses an email link; there is no OTP-entry UI or client-side resend cooldown. Email templates and OTP expiry are configured in the Supabase dashboard, not this repository.
 - Password recovery now includes a set-new-password screen and calls `auth.updateUser({ password })`. The redirect allowlist, email delivery, and end-to-end recovery session still require live dashboard/device verification.
 - The startup route guard checks session and database role presence, but merchant/driver verification gating and role-specific route destinations are not implemented in the current app route tree. `app/(app)/app-entry.tsx` is still a placeholder.
-- Native Supabase sessions use Expo SecureStore. Web uses AsyncStorage because SecureStore has no web implementation. Existing native AsyncStorage Supabase sessions are migrated to SecureStore when first restored.
+- Native Supabase sessions use Expo SecureStore in UTF-8-safe chunks below the platform item-size limit. Web uses AsyncStorage because SecureStore has no web implementation. Existing native AsyncStorage sessions are migrated only after the secure write succeeds.
 
 ## Separation changes
 
