@@ -7,7 +7,7 @@ import { debounce } from 'lodash';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AlertProvider, useAlert } from '../../components/AlertProvider';
-import ErrorBoundary from '../../components/ErrorBoundary';
+import ErrorBoundary from '../_components/ErrorBoundary';
 import Map, { Marker, PROVIDER_GOOGLE } from '../../components/Map';
 import MerchantDetailsModal from '../_components/MerchantDetailsModal';
 import { UserMarker, MerchantMarker, DriverMarker } from '../../components/MapMarkers';
