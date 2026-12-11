@@ -6,7 +6,6 @@ import {
   FlatList,
   TouchableOpacity,
   RefreshControl,
-  Alert,
   Modal,
   TextInput,
   ScrollView,
@@ -16,10 +15,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { merchantOrderService, Order, OrderStats } from '../../services/merchantOrderService';
 import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { useAlert } from '../../components/AlertProvider';
+import { useFeatureData } from '../../contexts/FeatureDataContext';
 
 export default function OrderManagementScreen() {
   const router = useRouter();
   const { showSuccess, showError } = useAlert();
+  const { ordersRevision } = useFeatureData();
   const [orders, setOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<OrderStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,7 +33,7 @@ export default function OrderManagementScreen() {
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       const statusFilter = selectedFilter === 'all' ? undefined : selectedFilter;
       const result = await merchantOrderService.getOrders(statusFilter);
@@ -66,14 +67,14 @@ export default function OrderManagementScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [selectedFilter, showError]);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     const result = await merchantOrderService.getOrderStats();
     if (result.success && result.stats) {
       setStats(result.stats);
     }
-  };
+  }, []);
 
   const fetchDrivers = async () => {
     const result = await merchantOrderService.getAvailableDrivers();
@@ -83,41 +84,15 @@ export default function OrderManagementScreen() {
   };
 
   useEffect(() => {
-    fetchOrders();
-    fetchStats();
-
-    // Subscribe to real-time updates
-    let subscription: { unsubscribe: () => void } | null = null;
-
-    const setupRealtime = async () => {
-      const merchantResult = await (merchantOrderService as any).getMerchantId();
-      if (merchantResult.success && merchantResult.merchantId) {
-        subscription = merchantOrderService.subscribeToOrders(
-          merchantResult.merchantId,
-          (payload) => {
-            console.log('Order update received:', payload);
-            // Refresh orders when changes occur
-            fetchOrders();
-            fetchStats();
-          }
-        );
-      }
-    };
-
-    setupRealtime();
-
-    return () => {
-      if (subscription) {
-        subscription.unsubscribe();
-      }
-    };
-  }, [selectedFilter]);
+    void fetchOrders();
+    void fetchStats();
+  }, [fetchOrders, fetchStats, ordersRevision]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchOrders();
-    fetchStats();
-  }, [selectedFilter]);
+    void fetchOrders();
+    void fetchStats();
+  }, [fetchOrders, fetchStats]);
 
   const handleOrderPress = async (order: Order) => {
     setLoading(true);

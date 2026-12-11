@@ -9,13 +9,13 @@ import {
   ScrollView,
   Dimensions,
   Platform,
-  Share,
   Clipboard,
+  ScaledSize,
 } from 'react-native';
 import Ionicons from './SafeIonicons';
 import { useAlert } from './AlertProvider';
 import * as Sharing from 'expo-sharing';
-import ViewShot from 'react-native-view-shot';
+import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 
 interface ReceiptItem {
   name: string;
@@ -49,10 +49,10 @@ export default function ReceiptSharingModal({
 }: ReceiptSharingModalProps) {
   const { showSuccess, showError } = useAlert();
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
-  const viewShotRef = useRef<ViewShot>(null);
+  const viewShotRef = useRef<ViewShotRef>(null);
 
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
+    const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize }) => {
       setScreenData(window);
     });
     return () => subscription?.remove();

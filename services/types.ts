@@ -128,11 +128,14 @@ export interface Order {
   totalAmount: number;
   status:
     | "pending"
+    | "accepted"
     | "confirmed"
     | "preparing"
     | "ready"
+    | "in_transit"
     | "delivered"
     | "cancelled"
+    | "rejected"
     | "PENDING"
     | "CONFIRMED"
     | "IN_TRANSIT"

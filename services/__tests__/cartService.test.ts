@@ -55,6 +55,7 @@ describe('cartService', () => {
             category: 'groceries',
             unit: 'kg',
             price: '125.50',
+            stock_quantity: 5,
             image_url: 'https://example.test/rice.png',
             merchant_id: 'merchant-1',
             is_available: true,
@@ -71,6 +72,7 @@ describe('cartService', () => {
             category: 'groceries',
             unit: 'kg',
             price: '80',
+            stock_quantity: 4,
             image_url: null,
             merchant_id: 'merchant-2',
             is_available: false,
@@ -80,6 +82,7 @@ describe('cartService', () => {
       ],
       error: null,
     });
+
     mockSupabase.from.mockReturnValue(query);
 
     await expect(cartService.getCartItems()).resolves.toEqual([
@@ -112,6 +115,38 @@ describe('cartService', () => {
     ]);
 
     expect(query.eq).toHaveBeenCalledWith('user_id', 'consumer-1');
+  });
+
+  it('marks a cart item unavailable when its quantity exceeds current stock', async () => {
+    const query = createQuery({
+      data: [{
+        id: 'cart-row-1',
+        product_id: 'product-1',
+        quantity: 3,
+        products: {
+          id: 'product-1',
+          name: 'Rice',
+          category: 'groceries',
+          unit: 'kg',
+          price: '125.50',
+          stock_quantity: 2,
+          image_url: null,
+          merchant_id: 'merchant-1',
+          is_available: true,
+          merchants: { id: 'merchant-1', name: 'Market', status: 'active' },
+        },
+      }],
+      error: null,
+    });
+    mockSupabase.from.mockReturnValue(query);
+
+    await expect(cartService.getCartItems()).resolves.toEqual([
+      expect.objectContaining({
+        commodityId: 'product-1',
+        price: null,
+        isAvailable: false,
+      }),
+    ]);
   });
 
   it('uses the atomic add operation and rejects invalid quantities', async () => {

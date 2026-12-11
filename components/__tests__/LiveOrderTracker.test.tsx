@@ -5,6 +5,10 @@ import LiveOrderTracker from '../LiveOrderTracker';
 import { locationService } from '../../services/locationService';
 import { orderService } from '../../services/orderService';
 
+jest.mock('../../contexts/FeatureDataContext', () => ({
+  useFeatureData: () => ({ ordersRevision: 0 }),
+}));
+
 // Mock dependencies
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
@@ -36,7 +40,6 @@ jest.mock(
   () => ({
     orderService: {
       trackOrder: jest.fn(),
-      subscribeToOrderUpdates: jest.fn(),
     },
   }),
   { virtual: true },
@@ -123,7 +126,6 @@ describe('LiveOrderTracker', () => {
         },
       },
     });
-    (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(jest.fn());
   });
 
   afterEach(() => {
@@ -133,9 +135,6 @@ describe('LiveOrderTracker', () => {
 
   describe('Memory Leak Prevention', () => {
     it('should clean up tracking interval when component unmounts (consumer role)', async () => {
-      const mockUnsubscribe = jest.fn();
-      (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(mockUnsubscribe);
-
       const { unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
@@ -158,14 +157,10 @@ describe('LiveOrderTracker', () => {
       await unmount();
 
       // Verify cleanup was called
-      expect(mockUnsubscribe).toHaveBeenCalled();
       expect(locationService.stopLiveTracking).toHaveBeenCalled();
     });
 
     it('should clean up tracking when switching from consumer tracking', async () => {
-      const mockUnsubscribe = jest.fn();
-      (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(mockUnsubscribe);
-
       const { rerender, unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
@@ -188,18 +183,12 @@ describe('LiveOrderTracker', () => {
         />
       );
 
-      // Verify cleanup was called
-      await waitFor(() => {
-        expect(mockUnsubscribe).toHaveBeenCalled();
-      });
+      await waitFor(() => expect(orderService.trackOrder).toHaveBeenCalledWith('order-456'));
 
       await unmount();
     });
 
     it('should not create memory leak with multiple interval calls', async () => {
-      const mockUnsubscribe = jest.fn();
-      (orderService.subscribeToOrderUpdates as jest.Mock).mockReturnValue(mockUnsubscribe);
-
       const { unmount } = await render(
         <LiveOrderTracker
           orderId={mockOrderId}
@@ -223,7 +212,6 @@ describe('LiveOrderTracker', () => {
 
       // Unmount and verify cleanup
       await unmount();
-      expect(mockUnsubscribe).toHaveBeenCalled();
 
       // Advance timers after unmount - interval should not fire
       const callCountBeforeUnmount = (locationService.getLiveLocation as jest.Mock).mock.calls.length;

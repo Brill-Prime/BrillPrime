@@ -51,7 +51,8 @@
       ],
       "expo-web-browser",
       "expo-status-bar",
-      "expo-asset"
+      "expo-asset",
+      "expo-sharing"
     ],
     "ios": {
       "bundleIdentifier": "com.example.brillprime",

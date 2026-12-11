@@ -4,9 +4,9 @@
 import * as Location from "expo-location";
 import type { LocationObject } from "expo-location";
 import { apiClient, ApiResponse } from "./api";
-import { authService } from "./authService";
 import { Merchant } from "./types";
 import { Platform } from "react-native"; // Import Platform
+import { supabase } from "../lib/supabase";
 
 // Define Location type for clarity and consistency
 interface LocationDataFormat {
@@ -677,39 +677,36 @@ class LocationService {
     location: LocationData
   ): Promise<void> {
     try {
-      // Dynamically import to avoid potential circular dependencies or issues on non-web platforms
-      const auth = await import("./authService");
-      const user = await auth.authService.getStoredUser();
-      if (!user?.id) {
-        this.locationUserIdentity = null;
-        this.locationUserId = null;
-        console.warn("User ID not found, cannot broadcast location.");
-        return;
-      }
-      if (String(user.role).toLowerCase() !== "driver") {
-        return;
-      }
-
-      const supabaseModule = await import("../config/supabase");
-      const { supabase } = supabaseModule;
-
-      // Check if supabase client is available
       if (!supabase) {
         console.error("Supabase client not initialized.");
         return;
       }
 
-      const firebaseUid = user.firebaseUid || user.uid || user.id;
-      if (this.locationUserIdentity !== firebaseUid || !this.locationUserId) {
-        const profile = await apiClient.get<{ id: string }>("/functions/v1/profile");
-        if (!profile.success || !profile.data?.id) {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      const user = session?.user;
+      if (sessionError || !user) {
+        this.locationUserIdentity = null;
+        this.locationUserId = null;
+        console.warn("Authenticated Supabase user not found; cannot broadcast location.");
+        return;
+      }
+
+      if (this.locationUserIdentity !== user.id || !this.locationUserId) {
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("id, role")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (profileError || !profile || profile.role !== "driver") {
           this.locationUserIdentity = null;
           this.locationUserId = null;
-          console.error("Unable to resolve the driver's database user ID:", profile.error || "Profile ID missing");
+          if (profileError) {
+            console.error("Unable to resolve the driver's profile:", profileError.message);
+          }
           return;
         }
-        this.locationUserIdentity = firebaseUid;
-        this.locationUserId = profile.data.id;
+        this.locationUserIdentity = user.id;
+        this.locationUserId = profile.id;
       }
 
       // Update driver location in database
@@ -766,8 +763,9 @@ class LocationService {
         return { success: true, data: cached.location };
       }
 
-      const supabaseModule = await import("../config/supabase");
-      const { supabase } = supabaseModule;
+      if (!supabase) {
+        return { success: false, error: "Supabase client is not configured" };
+      }
 
       const { data, error } = await supabase
         .from("driver_locations")
@@ -812,42 +810,44 @@ class LocationService {
     callback: (location: LocationData) => void
   ): () => void {
     let channel: any = null;
+    const client = supabase;
 
-    import("../config/supabase").then(({ supabase }) => {
-      channel = supabase
-        .channel(`driver_location_${driverId}`)
-        .on(
-          "postgres_changes" as any,
-          {
-            event: "*",
-            schema: "public",
-            table: "driver_locations",
-            filter: `driver_id=eq.${driverId}`,
-          },
-          (payload: any) => {
-            const row = payload.new;
-            if (!row) return;
-            const location: LocationData = {
-              latitude: row.latitude,
-              longitude: row.longitude,
-              accuracy: row.accuracy,
-              heading: row.heading,
-              speed: row.speed,
-              isMoving: row.is_moving,
-              timestamp: new Date(row.timestamp).getTime(),
-            };
-            this.liveLocationCache.set(driverId, { location, timestamp: Date.now() });
-            callback(location);
-          }
-        )
-        .subscribe();
-    });
+    if (!client) {
+      console.error("Supabase client is not configured.");
+      return () => {};
+    }
+
+    channel = client
+      .channel(`driver_location_${driverId}`)
+      .on(
+        "postgres_changes" as any,
+        {
+          event: "*",
+          schema: "public",
+          table: "driver_locations",
+          filter: `driver_id=eq.${driverId}`,
+        },
+        (payload: any) => {
+          const row = payload.new;
+          if (!row) return;
+          const location: LocationData = {
+            latitude: row.latitude,
+            longitude: row.longitude,
+            accuracy: row.accuracy,
+            heading: row.heading,
+            speed: row.speed,
+            isMoving: row.is_moving,
+            timestamp: new Date(row.timestamp).getTime(),
+          };
+          this.liveLocationCache.set(driverId, { location, timestamp: Date.now() });
+          callback(location);
+        }
+      )
+      .subscribe();
 
     return () => {
       if (channel) {
-        import("../config/supabase").then(({ supabase }) => {
-          supabase.removeChannel(channel);
-        });
+        void client.removeChannel(channel);
       }
     };
   }

@@ -72,6 +72,7 @@ interface FeatureDataContextValue {
   cartCount: number;
   cartLoading: boolean;
   cartLoadError: boolean;
+  ordersRevision: number;
   unreadCount: number;
   loading: boolean;
   refresh: () => Promise<void>;
@@ -175,6 +176,7 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
   const [cartOwnerId, setCartOwnerId] = useState<string | null>(null);
   const [cartLoading, setCartLoading] = useState(true);
   const [cartLoadError, setCartLoadError] = useState(false);
+  const [ordersRevision, setOrdersRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const activeUserRef = useRef<string | null>(null);
   const cartItemsRef = useRef<CartItem[]>([]);
@@ -314,47 +316,102 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
       return;
     }
     const client = supabase;
+    let active = true;
+    let channel: ReturnType<typeof client.channel> | null = null;
 
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Initial load synchronizes external signed-in data.
-    void refresh();
-    const channel = client
-      .channel(`feature-data:${userId}:${++channelSequence}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_settings', filter: `user_id=eq.${userId}` }, () => {
-        void refreshSettings(userId).catch((error) => console.error('Unable to refresh settings:', error));
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'favourites', filter: `user_id=eq.${userId}` }, () => {
-        void refreshFavourites(userId).catch((error) => console.error('Unable to refresh favourites:', error));
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => {
-        void refreshNotifications(userId).catch((error) => console.error('Unable to refresh notifications:', error));
-      })
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
-        void refreshCart().catch(() => undefined);
-      })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
-        void refreshCart().catch(() => undefined);
-      })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'cart_items' }, () => {
-        void refreshCart().catch(() => undefined);
-      })
-      .subscribe((status, error) => {
+    const setupChannel = async () => {
+      let orderFilter: string | null = null;
+      if (role === 'consumer') {
+        orderFilter = `user_id=eq.${userId}`;
+      } else if (role === 'driver') {
+        orderFilter = `driver_id=eq.${userId}`;
+      } else if (role === 'merchant') {
+        const { data, error } = await client
+          .from('merchants')
+          .select('id')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (error) {
+          console.error('Unable to resolve merchant order updates:', error);
+        } else if (data?.id) {
+          orderFilter = `merchant_id=eq.${data.id}`;
+        }
+      }
+
+      if (!active || activeUserRef.current !== userId) return;
+
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Initial load synchronizes external signed-in data.
+      void refresh();
+      channel = client
+        .channel(`feature-data:${userId}:${++channelSequence}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_settings', filter: `user_id=eq.${userId}` }, () => {
+          void refreshSettings(userId).catch((error) => console.error('Unable to refresh settings:', error));
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'favourites', filter: `user_id=eq.${userId}` }, () => {
+          void refreshFavourites(userId).catch((error) => console.error('Unable to refresh favourites:', error));
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => {
+          void refreshNotifications(userId).catch((error) => console.error('Unable to refresh notifications:', error));
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
+          void refreshCart().catch(() => undefined);
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
+          void refreshCart().catch(() => undefined);
+        })
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'cart_items' }, () => {
+          void refreshCart().catch(() => undefined);
+        });
+
+      if (orderFilter) {
+        channel.on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: orderFilter,
+        }, () => {
+          setOrdersRevision((revision) => revision + 1);
+        });
+      }
+      if (role === 'driver') {
+        channel.on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: 'status=eq.ready',
+        }, () => {
+          setOrdersRevision((revision) => revision + 1);
+        });
+      }
+
+      channel.subscribe((status, error) => {
+        if (!active || activeUserRef.current !== userId) return;
         if (status === 'SUBSCRIBED') {
+          setOrdersRevision((revision) => revision + 1);
           void refresh();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           console.error('Feature realtime connection failed:', error || status);
+          setOrdersRevision((revision) => revision + 1);
           void refresh();
         }
       });
+    };
+
+    void setupChannel();
 
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') void refresh();
+      if (nextState === 'active') {
+        setOrdersRevision((revision) => revision + 1);
+        void refresh();
+      }
     });
 
     return () => {
+      active = false;
       appStateSubscription.remove();
-      void client.removeChannel(channel);
+      if (channel) void client.removeChannel(channel);
     };
-  }, [clearUserState, initialized, refresh, refreshCart, refreshFavourites, refreshNotifications, refreshSettings, userId]);
+  }, [clearUserState, initialized, refresh, refreshCart, refreshFavourites, refreshNotifications, refreshSettings, role, userId]);
 
   const enqueueCartMutation = useCallback((operation: () => Promise<void>) => {
     const queuedOperation = cartMutationQueueRef.current.then(operation);
@@ -607,6 +664,7 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
         : 0,
     cartLoading,
     cartLoadError,
+    ordersRevision,
     unreadCount: computeUnreadCount(notifications),
     loading,
     refresh,
@@ -638,6 +696,7 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     markAllNotificationsRead,
     markNotificationRead,
     notifications,
+    ordersRevision,
     refresh,
     refreshCart,
     removeFavourite,
