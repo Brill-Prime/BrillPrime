@@ -17,6 +17,7 @@ import { useHomeAuth } from '../../lib/home/HomeAuthContext';
 import { HomeRoleGate } from '../../lib/home/HomeRoleGate';
 import { homeDataService } from '../../lib/home/homeDataService';
 import { homeLocationService } from '../../lib/home/homeLocationService';
+import { useFeatureData } from '../../contexts/FeatureDataContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -36,7 +37,7 @@ function MerchantHomeContent() {
   const userEmail = session?.user.email || "";
   const [merchantId, setMerchantId] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const { unreadCount: unreadNotifications } = useFeatureData();
   const [merchantData, setMerchantData] = useState({
     businessName: "",
     category: "",
@@ -99,23 +100,6 @@ function MerchantHomeContent() {
     });
     return unsubscribe;
   }, [loadMerchantData, merchantId, profile]);
-
-  const loadNotificationCount = useCallback(async () => {
-    if (!profile) return;
-    try {
-      const count = await homeDataService.getUnreadNotificationCount(profile.id);
-      if (isMountedRef.current) setUnreadNotifications(count);
-    } catch (error) {
-      console.error("Error loading notification count:", error);
-    }
-  }, [profile]);
-
-  useEffect(() => {
-    if (!profile) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Load unread counts with the active profile.
-    void loadNotificationCount();
-    return homeDataService.subscribeToNotifications(profile.id, () => void loadNotificationCount());
-  }, [loadNotificationCount, profile]);
 
   const loadCurrentLocation = useCallback(async () => {
     try {
@@ -249,7 +233,7 @@ function MerchantHomeContent() {
           router.push("/notifications");
           break;
         case "Settings":
-          router.push("/profile/privacy-settings");
+          router.push("/settings");
           break;
         case "Support":
           router.push("/support");

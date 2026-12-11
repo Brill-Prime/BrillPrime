@@ -17,6 +17,8 @@ import { AuthStatusProvider, useAuthStatus } from '../features/auth/authStatus';
 import { getGuardRedirect } from '../features/auth/routeGuard';
 import { AlertProvider } from '../components/AlertProvider';
 import { HomeAuthProvider } from '../lib/home/HomeAuthContext';
+import { FeatureDataProvider } from '../contexts/FeatureDataContext';
+import { ThemeProvider } from '../contexts/ThemeContext';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {
   if (__DEV__) {
@@ -118,14 +120,18 @@ export default function RootLayout() {
         <LaunchStatusContext.Provider value={{ onboardingCompleted, setOnboardingCompleted }}>
           <AuthStatusProvider>
             <HomeAuthProvider>
-              <AlertProvider>
-                <SafeAreaProvider>
-                  <AppNavigator
-                    fontsReady={fontLoadsSettled}
-                    onboardingCompleted={onboardingCompleted}
-                  />
-                </SafeAreaProvider>
-              </AlertProvider>
+              <ThemeProvider>
+                <FeatureDataProvider>
+                  <AlertProvider>
+                    <SafeAreaProvider>
+                      <AppNavigator
+                        fontsReady={fontLoadsSettled}
+                        onboardingCompleted={onboardingCompleted}
+                      />
+                    </SafeAreaProvider>
+                  </AlertProvider>
+                </FeatureDataProvider>
+              </ThemeProvider>
             </HomeAuthProvider>
           </AuthStatusProvider>
         </LaunchStatusContext.Provider>
