@@ -7,11 +7,14 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 
 import { useAuthStatus } from '../../features/auth/authStatus';
 import type { UserRole, VerificationStatus } from '../../features/auth/routeGuard';
 import { supabase } from '../supabase';
+import { getAvatarUrl } from '../profileData';
+import { subscribeToOwnProfile } from '../profileRealtime';
 
 export type HomeRole = 'consumer' | 'merchant' | 'driver';
 
@@ -21,6 +24,13 @@ export interface HomeProfile {
   full_name: string | null;
   phone: string | null;
   verification_status: VerificationStatus | null;
+  email: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  avatar_path: string | null;
+  avatar_url: string | null;
+  social_links: Record<string, { username: string; url: string; connectedAt: string }>;
+  created_at: string;
 }
 
 interface HomeAuthContextValue {
@@ -68,14 +78,11 @@ export function HomeAuthProvider({ children }: { children: ReactNode }) {
 
     let active = true;
     const userId = session.user.id;
-    const onLoadError = (loadError: unknown) => {
+    const onLoadError = () => {
       if (!active) return;
       setProfileError({
         userId,
-        message:
-          loadError instanceof Error
-            ? loadError.message
-            : 'Your Home profile could not be loaded.',
+        message: 'Your profile could not be loaded. Please try again.',
       });
     };
     const finishLoading = () => {
@@ -94,13 +101,23 @@ export function HomeAuthProvider({ children }: { children: ReactNode }) {
       void Promise.resolve(
         supabase
           .from('profiles')
-          .select('id, full_name, phone')
+          .select('id, full_name, phone, date_of_birth, gender, avatar_path, social_links, created_at')
           .eq('id', userId)
           .maybeSingle(),
       )
-        .then(({ data, error: queryError }) => {
+        .then(async ({ data, error: queryError }) => {
           if (queryError) throw new Error(queryError.message);
           if (!data) throw new Error('Your Home profile could not be loaded.');
+          if (!active) return;
+
+          let avatarUrl: string | null = null;
+          if (data.avatar_path) {
+            try {
+              avatarUrl = await getAvatarUrl(data.avatar_path);
+            } catch (avatarError) {
+              console.error('Unable to load the profile image:', avatarError);
+            }
+          }
           if (!active) return;
 
           setProfile({
@@ -109,6 +126,13 @@ export function HomeAuthProvider({ children }: { children: ReactNode }) {
             full_name: data.full_name,
             phone: data.phone,
             verification_status: verificationStatus,
+            email: session.user.email ?? '',
+            date_of_birth: data.date_of_birth,
+            gender: data.gender,
+            avatar_path: data.avatar_path,
+            avatar_url: avatarUrl,
+            social_links: data.social_links ?? {},
+            created_at: data.created_at,
           });
           setProfileError(null);
         })
@@ -127,6 +151,23 @@ export function HomeAuthProvider({ children }: { children: ReactNode }) {
     session,
     verificationStatus,
   ]);
+
+  const activeUserId = session?.user.id;
+  useEffect(() => {
+    if (!initialized || !activeUserId || !isHomeRole(role) || !supabase) {
+      return;
+    }
+
+    const unsubscribe = subscribeToOwnProfile(supabase, activeUserId, refreshProfile);
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshProfile();
+    });
+
+    return () => {
+      unsubscribe();
+      appStateSubscription.remove();
+    };
+  }, [activeUserId, initialized, refreshProfile, role]);
 
   const value = useMemo(() => {
     const currentProfile =
