@@ -71,8 +71,8 @@ export const authService = {
     return getClient().auth.stopAutoRefresh();
   },
 
-  signOut() {
-    return getClient().auth.signOut({ scope: 'global' });
+  signOut(scope: 'global' | 'local' = 'global') {
+    return getClient().auth.signOut({ scope });
   },
 
   onAuthStateChange(
