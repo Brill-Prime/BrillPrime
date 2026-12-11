@@ -124,7 +124,13 @@ export default function SignIn() {
       logAuthError('Sign in failed', error);
       const failure = mapAuthError(error);
       if (failure.category === 'email_not_confirmed') {
-        router.replace("/auth/verify-email");
+        router.replace({
+          pathname: "/auth/verify-email",
+          params: {
+            email: normalizeEmail(formData.email),
+            role: selectedRole,
+          },
+        });
       } else {
         showError(failure.title, failure.message);
         setError(failure.message);

@@ -11,6 +11,7 @@ export const MAX_AUTH_EMAIL_LENGTH = 254;
 export const MAX_AUTH_PASSWORD_LENGTH = 128;
 export const MAX_AUTH_PHONE_LENGTH = 11;
 export const MIN_AUTH_PASSWORD_LENGTH = 12;
+export const SIGNUP_OTP_LENGTH = 6;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -123,6 +124,14 @@ export function validateEmail(email: string): string | null {
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     return 'Please enter a valid email address';
+  }
+
+  return null;
+}
+
+export function validateSignupOtp(token: string): string | null {
+  if (token.length !== SIGNUP_OTP_LENGTH || !/^\d+$/.test(token)) {
+    return `Please enter the ${SIGNUP_OTP_LENGTH}-digit verification code`;
   }
 
   return null;
