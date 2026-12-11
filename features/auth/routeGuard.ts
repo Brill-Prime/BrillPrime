@@ -99,7 +99,10 @@ export function getGuardRedirect(
       currentPath.startsWith('/favorites/') ||
       currentPath === '/notifications' ||
       currentPath.startsWith('/notifications/');
-    return currentPath === '/app-entry' || isRoleExperienceRoute || isProfileRoute || isFeatureRoute
+    const isSearchRoute =
+      currentPath === '/search' ||
+      currentPath.startsWith('/search/');
+    return currentPath === '/app-entry' || isRoleExperienceRoute || isProfileRoute || isFeatureRoute || isSearchRoute
       ? null
       : '/app-entry';
   }
