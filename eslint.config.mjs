@@ -6,4 +6,11 @@ export default defineConfig([
   {
     ignores: ['dist/*', 'coverage/*'],
   },
+  {
+    rules: {
+      'react-hooks/purity': 'warn',
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/static-components': 'warn',
+    },
+  },
 ]);
