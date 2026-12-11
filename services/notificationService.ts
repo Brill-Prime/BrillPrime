@@ -1,7 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
-import { authService } from './authService';
-import { apiClient, type ApiResponse } from './api';
+
+interface ApiResponse<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
 
 export interface Notification {
   id: string;
@@ -47,13 +51,22 @@ export interface ScheduledNotification {
 
 class NotificationService {
   async getUnreadCount(role?: string): Promise<ApiResponse<{ count: number }>> {
-    const token = await authService.getToken();
-    if (!token) return { success: true, data: { count: 0 } };
+    if (!supabase) return { success: false, error: 'Supabase is not configured' };
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userId = sessionData.session?.user.id;
+    if (!userId) return { success: true, data: { count: 0 } };
     const userRole = role ?? (await AsyncStorage.getItem('userRole')) ?? 'consumer';
-    return apiClient.get<{ count: number }>(
-      `/functions/v1/account/notifications/unread-count?role=${encodeURIComponent(userRole)}`,
-      { Authorization: `Bearer ${token}` },
-    );
+
+    let query = supabase
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('read', false)
+      .eq('role', userRole);
+
+    const { count, error } = await query;
+    if (error) return { success: false, error: 'Failed to load unread notifications' };
+    return { success: true, data: { count: count ?? 0 } };
   }
 
   subscribeToNotifications(
