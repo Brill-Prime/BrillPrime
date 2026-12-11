@@ -92,7 +92,14 @@ export function getGuardRedirect(
   if (state.hasSession && isAuthorizedRole(state.role, state.verificationStatus)) {
     const isRoleExperienceRoute =
       /^\/(home|dashboard)\/(consumer|merchant|driver)$/.test(currentPath);
-    return currentPath === '/app-entry' || isRoleExperienceRoute || isProfileRoute
+    const isFeatureRoute =
+      currentPath === '/settings' ||
+      currentPath.startsWith('/settings/') ||
+      currentPath === '/favorites' ||
+      currentPath.startsWith('/favorites/') ||
+      currentPath === '/notifications' ||
+      currentPath.startsWith('/notifications/');
+    return currentPath === '/app-entry' || isRoleExperienceRoute || isProfileRoute || isFeatureRoute
       ? null
       : '/app-entry';
   }

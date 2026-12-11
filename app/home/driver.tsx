@@ -22,6 +22,7 @@ import { useHomeAuth } from "../../lib/home/HomeAuthContext";
 import { HomeRoleGate } from "../../lib/home/HomeRoleGate";
 import { homeDataService, type HomeOrder } from "../../lib/home/homeDataService";
 import { homeLocationService, type HomeLocation } from "../../lib/home/homeLocationService";
+import { useFeatureData } from "../../contexts/FeatureDataContext";
 
 // Real-time Map component
 const RealTimeMapComponent = React.memo(({ region,
@@ -167,7 +168,7 @@ function DriverHomeContent() {
   const [driverOrdersLoading, setDriverOrdersLoading] = useState(true);
   const [driverOrdersError, setDriverOrdersError] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const { unreadCount: unreadNotifications } = useFeatureData();
   const [currentLocation, setCurrentLocation] = useState<HomeLocation | null>(null);
   const [driverMovement, setDriverMovement] = useState<{ heading?: number; isMoving?: boolean; speed?: number }>({});
   const [region, setRegion] = useState({
@@ -232,15 +233,6 @@ function DriverHomeContent() {
     }
   }, [profile]);
 
-  const loadNotificationCount = useCallback(async () => {
-    if (!profile) return;
-    try {
-      setUnreadNotifications(await homeDataService.getUnreadNotificationCount(profile.id));
-    } catch (error) {
-      console.error("Error loading notification count:", error);
-    }
-  }, [profile]);
-
   const startLocationTracking = useCallback(async () => {
     if (!profile) return;
     try {
@@ -296,14 +288,14 @@ function DriverHomeContent() {
     if (!profile) return;
     setIsLoading(true);
     try {
-      const [shouldTrack] = await Promise.all([loadDriverData(), loadNotificationCount()]);
+      const shouldTrack = await loadDriverData();
       if (shouldTrack) await startLocationTracking();
     } catch (error) {
       console.error("Error initializing driver Home:", error);
     } finally {
       setIsLoading(false);
     }
-  }, [loadDriverData, loadNotificationCount, profile, startLocationTracking]);
+  }, [loadDriverData, profile, startLocationTracking]);
 
   useEffect(() => {
     // This effect intentionally initializes live driver data and tracking.
@@ -322,17 +314,14 @@ function DriverHomeContent() {
           if (shouldTrack && !isTrackingLocation) void startLocationTracking();
           if (!shouldTrack && isTrackingLocation) stopLocationTracking();
         });
-        void loadNotificationCount();
       }
     };
     const unsubscribeHome = homeDataService.subscribeToDriverHomeChanges(profile.id, refresh);
-    const unsubscribeNotifications = homeDataService.subscribeToNotifications(profile.id, refresh);
     return () => {
       active = false;
       unsubscribeHome();
-      unsubscribeNotifications();
     };
-  }, [isTrackingLocation, loadDriverData, loadNotificationCount, profile, startLocationTracking, stopLocationTracking]);
+  }, [isTrackingLocation, loadDriverData, profile, startLocationTracking, stopLocationTracking]);
 
   const toggleMenu = useCallback(() => {
     const toValue = isMenuOpen ? -sidebarWidth : 0;
@@ -365,7 +354,7 @@ function DriverHomeContent() {
         router.push("/transactions");
         break;
       case "Settings":
-        router.push("/profile/privacy-settings");
+        router.push("/settings");
         break;
       case "Support":
         router.push("/support");

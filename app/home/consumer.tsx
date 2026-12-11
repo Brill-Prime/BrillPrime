@@ -550,12 +550,16 @@ function ConsumerHomeContent() {
           router.push("/profile");
           break;
 
+        case "Favorites":
+          router.push("/favorites");
+          break;
+
         case "Notifications":
           router.push("/notifications");
           break;
 
         case "Settings":
-          router.push("/profile/privacy-settings");
+          router.push("/settings");
           break;
 
         case "Support":
