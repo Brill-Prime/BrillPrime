@@ -18,7 +18,7 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Svg, Path } from 'react-native-svg';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFeatureData } from '../../contexts/FeatureDataContext';
 
 const { width } = Dimensions.get('window');
 
@@ -28,12 +28,12 @@ const { width } = Dimensions.get('window');
 export default function CommodityDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { addCartItem } = useFeatureData();
   const [commodity, setCommodity] = useState<any>(null);
   const [selectedMerchant, setSelectedMerchant] = useState<any>(null);
   const [screenDimensions, setScreenDimensions] = useState(Dimensions.get('window'));
   const [quantity, setQuantity] = useState(1);
   const [showQuantityModal, setShowQuantityModal] = useState(false);
-  const [cartItems, setCartItems] = useState<any[]>([]);
 
   const loadCommodityDetails = async () => {
     if (!id) return;
@@ -95,20 +95,8 @@ export default function CommodityDetailScreen() {
     }
   };
 
-  const loadCartItems = async () => {
-    try {
-      const cartData = await AsyncStorage.getItem('cartItems');
-      if (cartData) {
-        setCartItems(JSON.parse(cartData));
-      }
-    } catch (error) {
-      console.error('Error loading cart items:', error);
-    }
-  };
-
   useEffect(() => {
     loadCommodityDetails();
-    loadCartItems();
 
     const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize; screen: ScaledSize }) => {
       setScreenDimensions(window);
@@ -123,40 +111,8 @@ export default function CommodityDetailScreen() {
       return;
     }
 
-    const cartItem = {
-      id: `${commodity.id}_${selectedMerchant.id}_${Date.now()}`,
-      commodityId: commodity.id,
-      commodityName: commodity.name,
-      merchantId: selectedMerchant.id,
-      merchantName: selectedMerchant.name,
-      price: typeof commodity.price === 'number' ? commodity.price : parseFloat(String(commodity.price).replace(/[^\d.]/g, '')),
-      quantity: quantity,
-      unit: commodity.unit,
-      image: typeof commodity.image === 'string' ? commodity.image : require('../../assets/images/generated-icon.png'),
-      category: commodity.category,
-    };
-
     try {
-      // Check if item already exists in cart
-      const existingItemIndex = cartItems.findIndex(
-        item => item.commodityId === commodity.id && item.merchantId === selectedMerchant.id
-      );
-
-      let updatedCart;
-      if (existingItemIndex !== -1) {
-        // Update existing item quantity
-        updatedCart = cartItems.map((item, index) =>
-          index === existingItemIndex 
-            ? { ...item, quantity: item.quantity + quantity }
-            : item
-        );
-      } else {
-        // Add new item
-        updatedCart = [...cartItems, cartItem];
-      }
-
-      await AsyncStorage.setItem('cartItems', JSON.stringify(updatedCart));
-      setCartItems(updatedCart);
+      await addCartItem(commodity.id, quantity);
       setShowQuantityModal(false);
 
       Alert.alert(
@@ -169,7 +125,7 @@ export default function CommodityDetailScreen() {
       );
     } catch (error) {
       console.error('Error adding to cart:', error);
-      Alert.alert('Error', 'Failed to add item to cart');
+      Alert.alert('Error', 'Unable to add this item. Check availability and try again.');
     }
   };
 

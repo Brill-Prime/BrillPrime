@@ -167,6 +167,45 @@ describe('startup route guard', () => {
     ).toBeNull();
   });
 
+  it.each(['/cart', '/commodity/123'])(
+    'allows a consumer to access shopping route %s',
+    (path) => {
+      expect(
+        getGuardRedirect(path, {
+          hasSession: true,
+          onboardingCompleted: true,
+          role: 'consumer',
+          verificationStatus: 'not_required',
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(['merchant', 'driver'] as const)(
+    'keeps %s users out of consumer shopping routes',
+    (role) => {
+      expect(
+        getGuardRedirect('/cart', {
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+          verificationStatus: 'approved',
+        }),
+      ).toBe('/app-entry');
+    },
+  );
+
+  it('keeps pending merchant accounts out of consumer shopping routes', () => {
+    expect(
+      getGuardRedirect('/commodity/123', {
+        hasSession: true,
+        onboardingCompleted: true,
+        role: 'merchant',
+        verificationStatus: 'pending',
+      }),
+    ).toBe('/app-entry');
+  });
+
   it('redirects signed-out users away from role experience routes', () => {
     expect(
       getGuardRedirect('/home/consumer', {

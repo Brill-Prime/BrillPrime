@@ -16,9 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image as ExpoImage } from 'expo-image';
 import { merchantService } from '../../services/merchantService';
-import { cartService } from '../../services/cartService';
 import { isValidCommodityId } from '../../services/commodityService';
-import { useAppContext } from '../../contexts/AppContext';
+import { useFeatureData } from '../../contexts/FeatureDataContext';
 import { FormErrorBoundary } from '../../components/FormErrorBoundary';
 import {
   buildProductCategories,
@@ -45,30 +44,18 @@ interface Product {
   merchantLocation: string;
 }
 
-interface CartItem {
-  productId: string;
-  quantity: number;
-  price: number;
-  productName: string;
-  productUnit: string;
-  merchantId: string;
-  merchantName: string;
-}
-
 export default function CommoditiesScreen() {
   const router = useRouter();
-  const { updateCartCount } = useAppContext();
+  const { cartCount, addCartItem } = useFeatureData();
   const [commodities, setCommodities] = useState<any[]>([]);
   const [filteredCommodities, setFilteredCommodities] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [cartCount, setCartCount] = useState(0);
   const [screenDimensions, setScreenDimensions] = useState(Dimensions.get('window'));
   const [viewMode, setViewMode] = useState<'categories' | 'products'>('categories');
   const [products, setProducts] = useState<Product[]>([]);
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
 
 
@@ -101,36 +88,6 @@ export default function CommoditiesScreen() {
       Alert.alert('Products Unavailable', 'Products could not be loaded. Pull down to retry.');
     } finally {
       setLoading(false);
-    }
-  }, []);
-
-  const loadCartCount = useCallback(async () => {
-    try {
-      const savedCart = await AsyncStorage.getItem('cartItems');
-      const cart = savedCart ? JSON.parse(savedCart) : [];
-      setCartCount(cart.reduce((total: number, item: any) => total + item.quantity, 0));
-    } catch (error) {
-      console.error('Error loading cart count:', error);
-    }
-  }, []);
-
-  const loadCartItems = useCallback(async () => {
-    try {
-      const savedCart = await AsyncStorage.getItem('commoditiesCart');
-      if (savedCart) {
-        setCartItems(JSON.parse(savedCart));
-      }
-    } catch (error) {
-      console.error('Error loading cart items:', error);
-    }
-  }, []);
-
-  const saveCartItems = useCallback(async (items: CartItem[]) => {
-    try {
-      await AsyncStorage.setItem('commoditiesCart', JSON.stringify(items));
-      setCartItems(items);
-    } catch (error) {
-      console.error('Error saving cart items:', error);
     }
   }, []);
 
@@ -207,54 +164,13 @@ export default function CommoditiesScreen() {
 
 
   const addToCart = async (commodity: any) => {
+    if (commodity.isSample || !isValidCommodityId(String(commodity.id))) {
+      Alert.alert('Sample Product', 'This sample item cannot be added to your cart.');
+      return;
+    }
+
     try {
-      const cartItem = {
-        id: createCartItemId(commodity.id),
-        commodityId: commodity.id,
-        commodityName: commodity.name,
-        merchantId: commodity.merchantId || 'unknown',
-        merchantName: commodity.merchantName || 'Unknown Merchant',
-        price: commodity.price,
-        quantity: 1,
-        unit: commodity.unit,
-        category: commodity.category || 'product',
-        image: commodity.image,
-      };
-
-      // Get existing cart
-      const existingCartData = await AsyncStorage.getItem('cartItems');
-      const existingCart = existingCartData ? JSON.parse(existingCartData) : [];
-
-      // Check if item already exists
-      const existingItemIndex = existingCart.findIndex(
-        (item: any) => item.commodityId === commodity.id
-      );
-
-      if (existingItemIndex >= 0) {
-        // Update quantity
-        existingCart[existingItemIndex].quantity += 1;
-      } else {
-        // Add new item
-        existingCart.push(cartItem);
-      }
-
-      await AsyncStorage.setItem('cartItems', JSON.stringify(existingCart));
-
-      // Update commodities cart for consistency
-      const commoditiesCartItems = existingCart.map((item: any) => ({
-        productId: item.commodityId,
-        quantity: item.quantity,
-        price: item.price,
-        productName: item.commodityName,
-        productUnit: item.unit,
-        merchantId: item.merchantId,
-        merchantName: item.merchantName,
-      }));
-      await AsyncStorage.setItem('commoditiesCart', JSON.stringify(commoditiesCartItems));
-
-      // Update cart count in context
-      await updateCartCount();
-      await loadCartCount();
+      await addCartItem(String(commodity.id));
 
       Alert.alert(
         'Added to Cart',
@@ -266,33 +182,8 @@ export default function CommoditiesScreen() {
       );
     } catch (error) {
       console.error('Error adding to cart:', error);
-      Alert.alert('Error', 'Failed to add item to cart. Please try again.');
+      Alert.alert('Error', 'Unable to add this item. Check availability and try again.');
     }
-  };
-
-  const handleRemoveFromCart = (productId: string) => {
-    const existingItem = cartItems.find(item => item.productId === productId);
-
-    if (existingItem && existingItem.quantity > 1) {
-      const updatedCart = cartItems.map(item =>
-        item.productId === productId
-          ? { ...item, quantity: item.quantity - 1 }
-          : item
-      );
-      saveCartItems(updatedCart);
-    } else {
-      const updatedCart = cartItems.filter(item => item.productId !== productId);
-      saveCartItems(updatedCart);
-    }
-  };
-
-  const getCartQuantity = (productId: string) => {
-    const item = cartItems.find(item => item.productId === productId);
-    return item?.quantity || 0;
-  };
-
-  const getTotalCartItems = () => {
-    return cartItems.reduce((total, item) => total + item.quantity, 0);
   };
 
   const viewCommodityDetails = (commodity: any) => {
@@ -323,10 +214,8 @@ export default function CommoditiesScreen() {
   useFocusEffect(
     useCallback(() => {
       loadCommodities();
-      loadCartCount();
-      loadCartItems();
       loadFavorites();
-    }, [loadCommodities, loadCartCount, loadCartItems, loadFavorites])
+    }, [loadCommodities, loadFavorites])
   );
 
   // Pull-to-refresh handler
@@ -334,22 +223,19 @@ export default function CommoditiesScreen() {
     setRefreshing(true);
     await Promise.all([
       loadCommodities(),
-      loadCartCount(),
-      loadCartItems(),
       loadFavorites()
     ]);
     setRefreshing(false);
-  }, [loadCommodities, loadCartCount, loadCartItems, loadFavorites]);
+  }, [loadCommodities, loadFavorites]);
 
   // Auto-refresh every minute with proper cleanup
   useEffect(() => {
     const interval = setInterval(() => {
       loadCommodities();
-      loadCartCount();
     }, 60000);
 
     return () => clearInterval(interval);
-  }, [loadCommodities, loadCartCount]);
+  }, [loadCommodities]);
 
   return (
     <FormErrorBoundary fallbackMessage="Failed to load products. Please try again.">
@@ -530,10 +416,6 @@ export default function CommoditiesScreen() {
       </View>
     </FormErrorBoundary>
   );
-}
-
-function createCartItemId(commodityId: string): string {
-  return `cart_${commodityId}_${Date.now()}`;
 }
 
 const styles = StyleSheet.create({

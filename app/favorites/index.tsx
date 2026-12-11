@@ -13,7 +13,6 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFeatureData } from '../../contexts/FeatureDataContext';
 
 interface FavoriteItem {
@@ -31,7 +30,7 @@ interface FavoriteItem {
 export default function Favorites() {
   const router = useRouter();
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
-  const { favourites, loading, removeFavourite } = useFeatureData();
+  const { favourites, loading, removeFavourite, addCartItem } = useFeatureData();
   const favorites = favourites as FavoriteItem[];
 
   useEffect(() => {
@@ -66,23 +65,17 @@ export default function Favorites() {
   };
 
   const addToCart = async (item: FavoriteItem) => {
+    if (item.itemType !== 'commodity') {
+      Alert.alert('Error', 'Only products can be added to the cart.');
+      return;
+    }
+
     try {
-      const cartItems = await AsyncStorage.getItem('cartItems');
-      const cart = cartItems ? JSON.parse(cartItems) : [];
-
-      const existingItem = cart.find((cartItem: any) => cartItem.id === item.id);
-
-      if (existingItem) {
-        existingItem.quantity += 1;
-      } else {
-        cart.push({ ...item, quantity: 1 });
-      }
-
-      await AsyncStorage.setItem('cartItems', JSON.stringify(cart));
+      await addCartItem(item.itemId);
       Alert.alert('Success', 'Item added to cart!');
     } catch (error) {
       console.error('Error adding to cart:', error);
-      Alert.alert('Error', 'Failed to add item to cart');
+      Alert.alert('Error', 'Unable to add this item. Check availability and try again.');
     }
   };
 
