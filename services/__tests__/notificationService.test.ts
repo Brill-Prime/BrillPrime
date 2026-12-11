@@ -1,38 +1,43 @@
-jest.mock('../api', () => ({
-  apiClient: {
-    get: jest.fn(),
-  },
-}));
-
-jest.mock('../authService', () => ({
-  authService: {
-    getToken: jest.fn().mockResolvedValue('firebase-id-token'),
-  },
-}));
-
 jest.mock('../../lib/supabase', () => ({
-  supabase: {},
+  supabase: {
+    auth: { getSession: jest.fn() },
+    from: jest.fn(),
+  },
 }));
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn().mockResolvedValue('merchant'),
 }));
 
-import { apiClient } from '../api';
+import { supabase } from '../../lib/supabase';
 import { notificationService } from '../notificationService';
 
 describe('NotificationService endpoint mapping', () => {
+  const query = {
+    select: jest.fn(),
+    eq: jest.fn(),
+    then: (resolve: (value: { count: number; error: null }) => unknown) =>
+      Promise.resolve({ count: 3, error: null }).then(resolve),
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
-    (apiClient.get as jest.Mock).mockResolvedValue({ success: true, data: { count: 0 } });
+    (supabase.auth.getSession as jest.Mock).mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+    });
+    (supabase.from as jest.Mock).mockReturnValue(query);
+    query.select.mockReturnValue(query);
+    query.eq.mockReturnValue(query);
   });
 
-  it('requests unread count from the account Edge Function with the selected role', async () => {
-    await notificationService.getUnreadCount('merchant');
+  it('counts unread notifications for the signed-in user and selected role', async () => {
+    const result = await notificationService.getUnreadCount('merchant');
 
-    expect(apiClient.get).toHaveBeenCalledWith(
-      '/functions/v1/account/notifications/unread-count?role=merchant',
-      expect.objectContaining({ Authorization: expect.stringContaining('firebase-id-token') }),
-    );
+    expect(supabase.from).toHaveBeenCalledWith('notifications');
+    expect(query.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+    expect(query.eq).toHaveBeenNthCalledWith(1, 'user_id', 'user-1');
+    expect(query.eq).toHaveBeenNthCalledWith(2, 'read', false);
+    expect(query.eq).toHaveBeenNthCalledWith(3, 'role', 'merchant');
+    expect(result).toEqual({ success: true, data: { count: 3 } });
   });
 });

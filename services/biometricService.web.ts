@@ -11,7 +11,7 @@ class BiometricService {
   }
 
   async authenticate(_reason: string = 'Authenticate to continue'): Promise<boolean> {
-    return true;
+    return false;
   }
 
   async isBiometricEnabled(): Promise<boolean> {
@@ -19,7 +19,7 @@ class BiometricService {
   }
 
   async enableBiometric(): Promise<void> {
-    console.log('Biometric authentication is not supported on web');
+    throw new Error('Biometric authentication is not supported on web');
   }
 
   async disableBiometric(): Promise<void> {

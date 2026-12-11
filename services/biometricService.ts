@@ -77,8 +77,13 @@ class BiometricService {
         throw new Error('Biometric authentication is not available on this device');
       }
 
-      const authenticated = await this.authenticate('Verify to enable biometric authentication');
-      if (!authenticated) {
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Verify to enable biometric authentication',
+        cancelLabel: 'Cancel',
+        fallbackLabel: 'Use Password',
+        disableDeviceFallback: false,
+      });
+      if (!result.success) {
         throw new Error('Authentication failed');
       }
 
