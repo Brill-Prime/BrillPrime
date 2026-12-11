@@ -362,7 +362,7 @@ function DriverHomeContent() {
   }, [isMenuOpen, slideAnim, sidebarWidth]);
 
   const handleGoBack = useCallback(() => {
-    router.push("/dashboard/driver");
+    router.replace("/dashboard/driver");
   }, [router]);
 
   const handleManageTrips = useCallback(() => {

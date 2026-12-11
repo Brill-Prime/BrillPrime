@@ -177,7 +177,7 @@ function MerchantDashboardContent() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => router.push('/home/merchant')}
+          onPress={() => router.replace('/home/merchant')}
         >
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>

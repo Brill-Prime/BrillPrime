@@ -150,6 +150,26 @@ describe('homeDataService dashboard data', () => {
     expect(mockSupabase.removeChannel).toHaveBeenCalledTimes(2);
   });
 
+  it('creates a unique Realtime topic for each subscription to the same data', () => {
+    const channel = {
+      on: jest.fn().mockReturnThis(),
+      subscribe: jest.fn().mockReturnThis(),
+    };
+    mockSupabase.channel.mockReturnValue(channel);
+    mockSupabase.removeChannel.mockResolvedValue('ok');
+
+    const unsubscribeFirst = homeDataService.subscribeToConsumerOrders('consumer-id', jest.fn());
+    const unsubscribeSecond = homeDataService.subscribeToConsumerOrders('consumer-id', jest.fn());
+    const [firstTopic, secondTopic] = mockSupabase.channel.mock.calls.map(([topic]) => topic);
+
+    expect(firstTopic).toMatch(/^home:consumer-orders:consumer-id:/);
+    expect(secondTopic).toMatch(/^home:consumer-orders:consumer-id:/);
+    expect(secondTopic).not.toBe(firstTopic);
+
+    unsubscribeFirst();
+    unsubscribeSecond();
+  });
+
   it('surfaces Supabase failures instead of returning empty dashboard metrics', async () => {
     const query = createQuery({ data: null, error: { message: 'permission denied' } });
     mockSupabase.from.mockReturnValue(query);

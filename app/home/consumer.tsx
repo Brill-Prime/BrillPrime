@@ -521,7 +521,7 @@ function ConsumerHomeContent() {
   }, [isSidebarOpen, slideAnim]);
 
   const handleGoBack = () => {
-    router.push('/dashboard/consumer');
+    router.replace('/dashboard/consumer');
   };
 
   const handleMenuItemPress = useCallback(async (item: MenuItemString) => {
@@ -537,7 +537,7 @@ function ConsumerHomeContent() {
       // Handle each menu item with proper navigation and data loading
       switch (item) {
         case "Dashboard":
-          router.push("/dashboard/consumer");
+          router.replace("/dashboard/consumer");
           break;
 
         case "Profile":

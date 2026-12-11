@@ -159,7 +159,7 @@ function DriverDashboardContent() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => router.push('/home/driver')}
+          onPress={() => router.replace('/home/driver')}
         >
           <Text style={styles.backButtonText}>← Back</Text>
         </TouchableOpacity>

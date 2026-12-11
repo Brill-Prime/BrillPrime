@@ -102,6 +102,8 @@ function ensureNoError(error: { message: string } | null): void {
   if (error) throw new Error(error.message);
 }
 
+let realtimeSubscriptionSequence = 0;
+
 function subscribeToChanges(
   channelName: string,
   table: string,
@@ -110,7 +112,7 @@ function subscribeToChanges(
 ): () => void {
   const client = getClient();
   const channel = client
-    .channel(channelName)
+    .channel(`${channelName}:${Date.now()}:${++realtimeSubscriptionSequence}`)
     .on(
       'postgres_changes',
       {

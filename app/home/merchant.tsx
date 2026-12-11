@@ -240,7 +240,7 @@ function MerchantHomeContent() {
     setTimeout(() => {
       switch (item) {
         case "Dashboard":
-          router.push("/dashboard/merchant");
+          router.replace("/dashboard/merchant");
           break;
         case "Profile":
           router.push("/profile");
@@ -351,7 +351,7 @@ function MerchantHomeContent() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.headerButton}
-          onPress={() => router.push('/dashboard/merchant')}
+          onPress={() => router.replace('/dashboard/merchant')}
         >
           <Ionicons name="arrow-back" size={20} color="#333" />
         </TouchableOpacity>

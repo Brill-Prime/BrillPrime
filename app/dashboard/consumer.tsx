@@ -136,7 +136,7 @@ function ConsumerDashboardContent() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => router.push('/home/consumer')}
+          onPress={() => router.replace('/home/consumer')}
         >
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>
