@@ -8,7 +8,6 @@ const COMMODITY_UUID_PATTERN =
 
 export const isValidCommodityId = (id: string): boolean =>
   COMMODITY_UUID_PATTERN.test(id);
-import { authService } from './authService';
 import type { CommodityFormData } from '../utils/commodityUtils';
 
 export interface Commodity {
@@ -120,35 +119,16 @@ class CommodityService {
    */
   async getMerchantId(): Promise<{ success: boolean; merchantId?: string; error?: string }> {
     try {
-      // Get Firebase user ID token
-      const token = await authService.getToken();
-      if (!token) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user.id;
+      if (!userId) {
         return { success: false, error: 'User not authenticated' };
       }
 
-      // Get user data from storage
-      const userData = await authService.getStoredUser();
-      if (!userData || !userData.id) {
-        return { success: false, error: 'User data not found' };
-      }
-
-      // Get user record from Supabase to find their database ID
-      const { data: users, error: userError } = await supabase
-        .from('users')
-        .select('id')
-        .eq('firebase_uid', userData.id)
-        .single();
-
-      if (userError || !users) {
-        console.error('Error fetching user:', userError);
-        return { success: false, error: 'User not found in database. Please complete your profile.' };
-      }
-
-      // Get merchant record for this user
       const { data: merchant, error } = await supabase
         .from('merchants')
         .select('id')
-        .eq('user_id', users.id)
+        .eq('user_id', userId)
         .single();
 
       if (error) {

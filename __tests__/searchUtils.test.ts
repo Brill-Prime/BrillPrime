@@ -1,3 +1,9 @@
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn().mockResolvedValue(null),
+  setItem: jest.fn().mockResolvedValue(undefined),
+  removeItem: jest.fn().mockResolvedValue(undefined),
+}));
+
 import {
   getRecentSearchKey,
   isStaleRequest,
@@ -5,6 +11,12 @@ import {
   parsePriceFilter,
   validatePriceRange,
 } from '../lib/searchUtils';
+import { validateCommodityForm } from '../utils/commodityUtils';
+import {
+  buildProductCategories,
+  filterProductsByCategory,
+  normalizeCategoryValue,
+} from '../utils/productCategories';
 
 describe('search utilities', () => {
   it('normalizes extra whitespace and limits input length', () => {
@@ -28,5 +40,33 @@ describe('search utilities', () => {
     expect(getRecentSearchKey('user-a')).toBe('recentSearches:user-a');
     expect(isStaleRequest(1, 2)).toBe(true);
     expect(isStaleRequest(2, 2)).toBe(false);
+  });
+
+  it('validates commodity forms and normalizes catalog categories', () => {
+    expect(validateCommodityForm({
+      name: 'Rice',
+      description: 'Bag of rice',
+      category: 'groceries',
+      unit: 'kg',
+      price: '20',
+      availableQuantity: '5',
+      minOrderQuantity: '1',
+      images: [],
+      specifications: {},
+      tags: [],
+    }).isValid).toBe(true);
+    expect(normalizeCategoryValue('  Groceries  ')).toBe('groceries');
+    expect(buildProductCategories([
+      { category: 'Groceries' },
+      { category: 'Groceries' },
+      { category: 'Electronics' },
+    ])).toEqual([
+      { key: 'electronics', name: 'Electronics', icon: 'phone-portrait-outline', productCount: 1 },
+      { key: 'groceries', name: 'Groceries', icon: 'storefront-outline', productCount: 2 },
+    ]);
+    expect(filterProductsByCategory(
+      [{ name: 'Rice', category: 'Groceries' }, { name: 'Phone', category: 'Electronics' }],
+      'groceries',
+    ).map((item) => item.name)).toEqual(['Rice']);
   });
 });
