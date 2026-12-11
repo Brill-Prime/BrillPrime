@@ -17,6 +17,7 @@ import CommunicationModal from './CommunicationModal';
 import { locationService } from '../services/locationService';
 import { orderService } from '../services/orderService';
 import { calculateETA } from '../utils/googleMaps';
+import { useFeatureData } from '../contexts/FeatureDataContext';
 
 interface LiveOrderTrackerProps {
   orderId: string;
@@ -39,8 +40,35 @@ export default function LiveOrderTracker({ orderId, userRole, onClose }: LiveOrd
   const [isCalculatingRoute, setIsCalculatingRoute] = useState(false);
 
   const router = useRouter();
-  const cleanupRef = useRef<Array<() => void>>([]);
+  const { ordersRevision } = useFeatureData();
+  const cleanupRef = useRef<(() => void)[]>([]);
   const etaTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const loadOrderDetails = useCallback(async (active = true) => {
+    const response = await orderService.trackOrder(orderId);
+    if (!active) return;
+    if (response.success && response.data) {
+      const ord = response.data.order;
+      setOrder(ord);
+
+      if (ord?.merchant?.latitude && ord?.merchant?.longitude) {
+        setPickupCoords({
+          latitude: Number(ord.merchant.latitude),
+          longitude: Number(ord.merchant.longitude),
+        });
+      }
+      if (ord?.delivery_latitude && ord?.delivery_longitude) {
+        setDeliveryCoords({
+          latitude: Number(ord.delivery_latitude),
+          longitude: Number(ord.delivery_longitude),
+        });
+      }
+
+      if (response.data.tracking.driverInfo?.location) {
+        setDriverLocation(response.data.tracking.driverInfo.location);
+      }
+    }
+  }, [orderId]);
 
   // Cleanup all subscriptions on unmount
   useEffect(() => {
@@ -79,18 +107,19 @@ export default function LiveOrderTracker({ orderId, userRole, onClose }: LiveOrd
     init();
 
     // Subscribe to live order status updates
-    const unsubscribeOrder = orderService.subscribeToOrderUpdates(orderId, (updatedOrder) => {
-      if (!active) return;
-      setOrder((prev: any) => ({ ...prev, ...updatedOrder }));
-    });
-    cleanupRef.current.push(unsubscribeOrder);
-
     return () => {
       active = false;
-      unsubscribeOrder();
-      cleanupRef.current = cleanupRef.current.filter(fn => fn !== unsubscribeOrder);
     };
-  }, [orderId]);
+  }, [loadOrderDetails, userRole]);
+
+  useEffect(() => {
+    if (ordersRevision === 0) return;
+    let active = true;
+    void loadOrderDetails(active);
+    return () => {
+      active = false;
+    };
+  }, [loadOrderDetails, ordersRevision]);
 
   // Subscribe to driver's real-time location when driver ID is known (consumer view)
   useEffect(() => {
@@ -137,33 +166,6 @@ export default function LiveOrderTracker({ orderId, userRole, onClose }: LiveOrd
 
     if (unsubscribe) cleanupRef.current.push(unsubscribe);
   }, [userRole]);
-
-  const loadOrderDetails = async (active = true) => {
-    const response = await orderService.trackOrder(orderId);
-    if (!active) return;
-    if (response.success && response.data) {
-      const ord = response.data.order;
-      setOrder(ord);
-
-      // Extract pickup (merchant) and delivery coordinates
-      if (ord?.merchant?.latitude && ord?.merchant?.longitude) {
-        setPickupCoords({
-          latitude: Number(ord.merchant.latitude),
-          longitude: Number(ord.merchant.longitude),
-        });
-      }
-      if (ord?.delivery_latitude && ord?.delivery_longitude) {
-        setDeliveryCoords({
-          latitude: Number(ord.delivery_latitude),
-          longitude: Number(ord.delivery_longitude),
-        });
-      }
-
-      if (response.data.tracking.driverInfo?.location) {
-        setDriverLocation(response.data.tracking.driverInfo.location);
-      }
-    }
-  };
 
   // Which coordinate is the driver currently heading toward
   const navTarget = useMemo(() => {

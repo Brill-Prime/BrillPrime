@@ -245,7 +245,9 @@ function ConsumerDashboardContent() {
                 style={styles.quickActionCard}
                 onPress={async () => {
                   // Check if there's a recent order to track
-                  const lastOrderId = await AsyncStorage.getItem('lastOrderId');
+                  const lastOrderId = session?.user.id
+                    ? await AsyncStorage.getItem(`lastOrderId:${session.user.id}`)
+                    : null;
                   if (lastOrderId) {
                     router.push(`/orders/order-tracking?orderId=${lastOrderId}`);
                   } else {

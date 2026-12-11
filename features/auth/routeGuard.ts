@@ -85,6 +85,28 @@ export function getGuardRedirect(
     currentPath.startsWith('/cart/') ||
     currentPath === '/commodity' ||
     currentPath.startsWith('/commodity/');
+  const isConsumerOrderRoute = [
+    '/order',
+    '/order/index',
+    '/checkout',
+    '/checkout/index',
+    '/checkout/confirmation',
+    '/checkout/order-preview',
+    '/orders',
+    '/orders/consumer-orders',
+    '/orders/order-details',
+    '/orders/order-tracking',
+    '/orders/cancel-order',
+    '/orders/change-address',
+    '/orders/report-issue',
+  ].includes(currentPath);
+  const isMerchantOrderRoute = currentPath === '/merchant/order-management';
+  const isDriverOrderRoute = [
+    '/orders/driver-orders',
+    '/orders/driver-order-preview',
+    '/orders/order-details',
+    '/orders/order-tracking',
+  ].includes(currentPath);
   if (state.hasSession && state.role && isProfileRoute) {
     if (currentPath === '/profile/edit' && state.role !== 'merchant') {
       return '/profile';
@@ -107,11 +129,16 @@ export function getGuardRedirect(
     const isSearchRoute =
       currentPath === '/search' ||
       currentPath.startsWith('/search/');
+    const isRoleOrderRoute =
+      (state.role === 'consumer' && isConsumerOrderRoute) ||
+      (state.role === 'merchant' && isMerchantOrderRoute) ||
+      (state.role === 'driver' && isDriverOrderRoute);
     return currentPath === '/app-entry' ||
       isRoleExperienceRoute ||
       isProfileRoute ||
       isFeatureRoute ||
       isSearchRoute ||
+      isRoleOrderRoute ||
       (state.role === 'consumer' && isConsumerShoppingRoute)
       ? null
       : '/app-entry';
@@ -123,7 +150,10 @@ export function getGuardRedirect(
     (state.role === 'merchant' || state.role === 'driver')
   ) {
     if (isPendingBusinessRole(state.role, state.verificationStatus)) {
-      if (isConsumerShoppingRoute) {
+      if (state.role === 'driver' && currentPath === '/orders/driver-orders') {
+        return null;
+      }
+      if (isConsumerShoppingRoute || isConsumerOrderRoute || isMerchantOrderRoute || isDriverOrderRoute) {
         return '/app-entry';
       }
       return currentPath.startsWith('/auth/') ||

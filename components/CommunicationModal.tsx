@@ -8,6 +8,7 @@ import {
   Alert,
   Linking,
   Dimensions,
+  ScaledSize,
 } from 'react-native';
 import Ionicons from './SafeIonicons';
 
@@ -33,7 +34,7 @@ export default function CommunicationModal({
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
 
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
+    const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize }) => {
       setScreenData(window);
     });
     return () => subscription?.remove();

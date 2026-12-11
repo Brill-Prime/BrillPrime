@@ -669,7 +669,11 @@ function ConsumerHomeContent() {
       async () => {
         try {
           await signOut();
-          await AsyncStorage.multiRemove(["userLocation", "userAddress"]);
+          await AsyncStorage.multiRemove([
+            "userLocation",
+            "userAddress",
+            ...(session?.user.id ? [`userAddress:${session.user.id}`] : []),
+          ]);
           homeLocationService.stopLiveTracking();
           await router.replace("/app-entry");
         } catch (error) {
@@ -729,6 +733,9 @@ function ConsumerHomeContent() {
         const addressText = await homeLocationService.reverseGeocode(latitude, longitude);
         if (addressText) {
           await AsyncStorage.setItem("userAddress", addressText);
+          if (session?.user.id) {
+            await AsyncStorage.setItem(`userAddress:${session.user.id}`, addressText);
+          }
         }
       } catch (addressError) {
         console.error("Error getting address:", addressError);

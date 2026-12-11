@@ -28,6 +28,7 @@ interface RelatedProduct {
   category: string;
   unit: string;
   price: number | string;
+  stock_quantity: number;
   image_url: string | null;
   merchant_id: string;
   is_available: boolean;
@@ -83,6 +84,7 @@ class CartService {
           category,
           unit,
           price,
+          stock_quantity,
           image_url,
           merchant_id,
           is_available,
@@ -108,7 +110,9 @@ class CartService {
           : product.merchants
         : null;
       const isAvailable = Boolean(
-        product?.is_available && merchant?.status === 'active',
+        product?.is_available &&
+        merchant?.status === 'active' &&
+        product.stock_quantity >= row.quantity,
       );
 
       return {
