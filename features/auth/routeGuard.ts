@@ -5,7 +5,8 @@ export type GuardDestination =
   | '/onboarding/screen1'
   | '/auth/role-selection'
   | '/auth/verification-pending'
-  | '/app-entry';
+  | '/app-entry'
+  | '/profile';
 
 export interface GuardState {
   hasSession: boolean;
@@ -78,10 +79,20 @@ export function getGuardRedirect(
     return null;
   }
 
+  const isProfileRoute = currentPath === '/profile' || currentPath.startsWith('/profile/');
+  if (state.hasSession && state.role && isProfileRoute) {
+    if (currentPath === '/profile/edit' && state.role !== 'merchant') {
+      return '/profile';
+    }
+    if (currentPath === '/profile/consumer-edit' && state.role === 'merchant') {
+      return '/profile';
+    }
+  }
+
   if (state.hasSession && isAuthorizedRole(state.role, state.verificationStatus)) {
     const isRoleExperienceRoute =
       /^\/(home|dashboard)\/(consumer|merchant|driver)$/.test(currentPath);
-    return currentPath === '/app-entry' || isRoleExperienceRoute
+    return currentPath === '/app-entry' || isRoleExperienceRoute || isProfileRoute
       ? null
       : '/app-entry';
   }

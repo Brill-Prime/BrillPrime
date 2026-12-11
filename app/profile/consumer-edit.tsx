@@ -1,0 +1,685 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Alert,
+  Dimensions,
+  Image,
+  Platform,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { useAlert } from '../../components/AlertProvider';
+import {
+  getCurrentProfile,
+  removeAvatar,
+  splitFullName,
+  updateCurrentProfile,
+  uploadCurrentAvatar,
+  validateProfileFields,
+} from '../../lib/profileData';
+import { useHomeAuth } from '../../lib/home/HomeAuthContext';
+
+interface ConsumerProfile {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  dateOfBirth: string;
+  gender: string;
+  profileImage?: string;
+  profileImagePath: string | null;
+}
+
+export default function ConsumerEditProfileScreen() {
+  const router = useRouter();
+  const { showSuccess, showError } = useAlert();
+  const { refreshProfile } = useHomeAuth();
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const [profile, setProfile] = useState<ConsumerProfile>({
+    firstName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    dateOfBirth: '',
+    gender: '',
+    profileImage: undefined,
+    profileImagePath: null,
+  });
+  const [loading, setLoading] = useState(false);
+  const [screenDimensions, setScreenDimensions] = useState(Dimensions.get('window'));
+
+  const loadConsumerProfile = useCallback(async () => {
+    try {
+      const { row, view, user } = await getCurrentProfile();
+      const names = splitFullName(row.full_name);
+      setProfile({
+        firstName: names.firstName,
+        lastName: names.lastName,
+        email: user.email || '',
+        phone: row.phone || '',
+        dateOfBirth: row.date_of_birth || '',
+        gender: row.gender || '',
+        profileImage: view.avatar_url || undefined,
+        profileImagePath: row.avatar_path,
+      });
+    } catch (error) {
+      console.error('Error loading consumer profile:', error);
+      showError('Error', 'Failed to load profile. Please try again.');
+    }
+  }, [showError]);
+
+  useEffect(() => {
+    void loadConsumerProfile();
+
+    const subscription = Dimensions.addEventListener('change', ({ window }: { window: typeof screenDimensions }) => {
+      setScreenDimensions(window);
+    });
+
+    return () => subscription?.remove();
+  }, [loadConsumerProfile]);
+
+  const updateProfile = (field: keyof ConsumerProfile, value: string) => {
+    setProfile(prev => ({ ...prev, [field]: value }));
+  };
+
+  const validateForm = () => {
+    if (!profile.firstName.trim()) {
+      Alert.alert('Validation Error', 'First name is required');
+      return false;
+    }
+    if (!profile.lastName.trim()) {
+      Alert.alert('Validation Error', 'Last name is required');
+      return false;
+    }
+    if (!profile.email.trim()) {
+      Alert.alert('Validation Error', 'Email is required');
+      return false;
+    }
+    if (!profile.phone.trim()) {
+      Alert.alert('Validation Error', 'Phone number is required');
+      return false;
+    }
+
+    // Email validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(profile.email)) {
+      Alert.alert('Validation Error', 'Please enter a valid email address');
+      return false;
+    }
+
+    // Phone validation (basic)
+    const phoneRegex = /^\+?[\d\s\-\(\)]+$/;
+    if (!phoneRegex.test(profile.phone)) {
+      Alert.alert('Validation Error', 'Please enter a valid phone number');
+      return false;
+    }
+
+    const validationError = validateProfileFields(profile);
+    if (validationError) {
+      Alert.alert('Validation Error', validationError);
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleChangePhoto = () => {
+    if (Platform.OS === 'web') {
+      openImageLibrary();
+      return;
+    }
+
+    const options: any[] = [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Camera', onPress: openCamera },
+      { text: 'Photo Library', onPress: openImageLibrary },
+      { text: 'Remove Photo', onPress: removePhoto, style: 'destructive' }
+    ];
+
+    Alert.alert('Change Profile Photo', 'Choose an option', options);
+  };
+
+  const requestPermissions = async () => {
+    const { status: cameraStatus } = await ImagePicker.requestCameraPermissionsAsync();
+    const { status: libraryStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (cameraStatus !== 'granted' || libraryStatus !== 'granted') {
+      Alert.alert(
+        'Permissions Required',
+        'Please grant camera and photo library permissions to change your profile picture.',
+        [{ text: 'OK' }]
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const openCamera = async () => {
+    const hasPermissions = await requestPermissions();
+    if (!hasPermissions) return;
+
+    try {
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        const imageUri = result.assets[0].uri;
+        setProfile(prev => ({ ...prev, profileImage: imageUri }));
+      }
+    } catch (error) {
+      console.error('Error opening camera:', error);
+      Alert.alert('Error', 'Failed to open camera. Please try again.');
+    }
+  };
+
+  const openImageLibrary = async () => {
+    if (Platform.OS === 'web') {
+      if (imageInputRef.current) {
+        imageInputRef.current.click();
+      }
+      return;
+    }
+
+    const hasPermissions = await requestPermissions();
+    if (!hasPermissions) return;
+
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        const imageUri = result.assets[0].uri;
+        setProfile(prev => ({ ...prev, profileImage: imageUri }));
+      }
+    } catch (error) {
+      console.error('Error opening image library:', error);
+      Alert.alert('Error', 'Failed to open photo library. Please try again.');
+    }
+  };
+
+  const handleWebImageChange = (event: any) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      showError('File Too Large', 'Profile photo must be less than 5MB');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const imageUri = e.target?.result as string;
+      setProfile(prev => ({ ...prev, profileImage: imageUri }));
+    };
+    reader.readAsDataURL(file);
+
+    if (imageInputRef.current) {
+      imageInputRef.current.value = '';
+    }
+  };
+
+  const removePhoto = () => {
+    setProfile(prev => ({ ...prev, profileImage: undefined }));
+  };
+
+  const handleSave = async () => {
+    if (!validateForm()) return;
+
+    setLoading(true);
+
+    try {
+      const previousAvatarPath = profile.profileImagePath;
+      let avatarPath = previousAvatarPath;
+      if (!profile.profileImage) {
+        avatarPath = null;
+      } else if (profile.profileImage.startsWith('file://') || profile.profileImage.startsWith('data:')) {
+        avatarPath = await uploadCurrentAvatar(profile.profileImage);
+      }
+
+      const genders: Record<string, string> = {
+        Male: 'male',
+        Female: 'female',
+        Other: 'other',
+        'Prefer not to say': 'prefer_not_to_say',
+      };
+      await updateCurrentProfile({
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        phone: profile.phone,
+        email: profile.email,
+        dateOfBirth: profile.dateOfBirth,
+        gender: genders[profile.gender] || profile.gender,
+        avatarPath,
+      });
+
+      if (previousAvatarPath && previousAvatarPath !== avatarPath) {
+        try {
+          await removeAvatar(previousAvatarPath);
+        } catch (cleanupError) {
+          console.error('Unable to remove the previous profile image:', cleanupError);
+        }
+      }
+      refreshProfile();
+      showSuccess('Success', 'Profile updated successfully');
+      router.back();
+    } catch (error) {
+      console.error('Error updating profile:', error);
+      showError('Error', 'Failed to update profile. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const responsivePadding = Math.max(20, screenDimensions.width * 0.05);
+
+  return (
+    <View style={styles.container}>
+      {/* Hidden file input for web */}
+      {Platform.OS === 'web' && (
+        <>
+          <label htmlFor="consumer-profile-image-upload" style={styles.visuallyHidden}>
+            Upload profile image
+          </label>
+          <input
+            id="consumer-profile-image-upload"
+            ref={imageInputRef as any}
+            type="file"
+            accept="image/*"
+            style={styles.hiddenInput}
+            onChange={handleWebImageChange}
+            aria-label="Select a profile image"
+            title="Select profile image"
+          />
+        </>
+      )}
+
+      {/* Header */}
+      <View style={[styles.header, { paddingHorizontal: responsivePadding }]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <Ionicons name="chevron-back" size={24} color="#1C1B1F" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Edit Profile</Text>
+        <View style={styles.headerSpacer} />
+      </View>
+
+      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={{ paddingHorizontal: responsivePadding }}>
+          {/* Profile Image */}
+          <View style={styles.profileSection}>
+            <TouchableOpacity
+              style={styles.profileImageContainer}
+              onPress={handleChangePhoto}
+            >
+              {profile.profileImage ? (
+                <Image
+                  source={{ uri: profile.profileImage }}
+                  style={styles.profileImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.defaultProfileImage}>
+                  <Ionicons name="person" size={50} color="#4682B4" />
+                </View>
+              )}
+              <View style={styles.editIconContainer}>
+                <Ionicons name="camera" size={16} color="#fff" />
+              </View>
+            </TouchableOpacity>
+            <Text style={styles.changePhotoText}>Tap to change photo</Text>
+            {Platform.OS === 'web' && profile.profileImage && (
+              <TouchableOpacity
+                style={styles.removePhotoButton}
+                onPress={removePhoto}
+              >
+                <Ionicons name="trash-outline" size={16} color="#FF3B30" />
+                <Text style={styles.removePhotoText}>Remove Photo</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Personal Information */}
+          <View style={styles.formSection}>
+            <Text style={styles.sectionTitle}>Personal Information</Text>
+
+            {/* First Name */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>First Name *</Text>
+              <View style={styles.inputField}>
+                <TextInput
+                  style={styles.textInput}
+                  value={profile.firstName}
+                  onChangeText={(text) => updateProfile('firstName', text)}
+                  placeholder="Enter your first name"
+                  placeholderTextColor="#B7B7B7"
+                />
+              </View>
+            </View>
+
+            {/* Last Name */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Last Name *</Text>
+              <View style={styles.inputField}>
+                <TextInput
+                  style={styles.textInput}
+                  value={profile.lastName}
+                  onChangeText={(text) => updateProfile('lastName', text)}
+                  placeholder="Enter your last name"
+                  placeholderTextColor="#B7B7B7"
+                />
+              </View>
+            </View>
+
+            {/* Email */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Email Address *</Text>
+              <View style={styles.inputField}>
+                <TextInput
+                  style={styles.textInput}
+                  value={profile.email}
+                  onChangeText={(text) => updateProfile('email', text)}
+                  placeholder="Enter your email"
+                  placeholderTextColor="#B7B7B7"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+
+            {/* Phone */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Phone Number *</Text>
+              <View style={styles.inputField}>
+                <TextInput
+                  style={styles.textInput}
+                  value={profile.phone}
+                  onChangeText={(text) => updateProfile('phone', text)}
+                  placeholder="Enter your phone number"
+                  placeholderTextColor="#B7B7B7"
+                  keyboardType="phone-pad"
+                />
+              </View>
+            </View>
+
+            {/* Date of Birth */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Date of Birth</Text>
+              <View style={styles.inputField}>
+                <TextInput
+                  style={styles.textInput}
+                  value={profile.dateOfBirth}
+                  onChangeText={(text) => updateProfile('dateOfBirth', text)}
+                  placeholder="DD/MM/YYYY"
+                  placeholderTextColor="#B7B7B7"
+                />
+              </View>
+            </View>
+
+            {/* Gender */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Gender</Text>
+              <View style={styles.genderOptions}>
+                {['Male', 'Female', 'Other', 'Prefer not to say'].map((option) => (
+                  <TouchableOpacity
+                    key={option}
+                    style={[
+                      styles.genderOption,
+                      profile.gender === option && styles.selectedGender
+                    ]}
+                    onPress={() => updateProfile('gender', option)}
+                  >
+                    <Text style={[
+                      styles.genderText,
+                      profile.gender === option && styles.selectedGenderText
+                    ]}>
+                      {option}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          </View>
+
+          {/* Save Button */}
+          <TouchableOpacity
+            style={[styles.saveButton, loading && styles.disabledButton]}
+            onPress={handleSave}
+            disabled={loading}
+          >
+            <Text style={styles.saveButtonText}>
+              {loading ? 'Saving...' : 'Save Changes'}
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.bottomSpacing} />
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  hiddenInput: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: 'hidden',
+    borderWidth: 0,
+  },
+  visuallyHidden: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: 'hidden',
+    borderWidth: 0,
+  },
+  container: {
+    flex: 1,
+    backgroundColor: '#f8f9fa',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 50,
+    paddingBottom: 15,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#1C1B1F',
+    fontFamily: 'Montserrat-SemiBold',
+  },
+  backButton: {
+    padding: 8,
+    backgroundColor: '#f0f0f0',
+    borderRadius: 20,
+  },
+  headerSpacer: {
+    width: 40,
+  },
+  content: {
+    flex: 1,
+  },
+  profileSection: {
+    alignItems: 'center',
+    marginBottom: 30,
+    marginTop: 20,
+    backgroundColor: '#fff',
+    paddingVertical: 40,
+    marginHorizontal: -20,
+    paddingHorizontal: 20,
+  },
+  profileImageContainer: {
+    position: 'relative',
+    marginBottom: 10,
+  },
+  profileImage: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: '#f0f0f0',
+    borderWidth: 3,
+    borderColor: '#4682B4',
+  },
+  defaultProfileImage: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: '#f0f8ff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: '#4682B4',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  editIconContainer: {
+    position: 'absolute',
+    bottom: 5,
+    right: 5,
+    backgroundColor: '#4682B4',
+    borderRadius: 15,
+    width: 30,
+    height: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  changePhotoText: {
+    fontSize: 14,
+    color: '#4682B4',
+    fontFamily: 'Montserrat-Medium',
+    marginTop: 8,
+  },
+  removePhotoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    backgroundColor: '#FFF5F5',
+  },
+  removePhotoText: {
+    fontSize: 13,
+    color: '#FF3B30',
+    fontWeight: '500',
+  },
+  formSection: {
+    marginBottom: 25,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    marginHorizontal: -20,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#000',
+    marginBottom: 20,
+    fontFamily: 'Montserrat-Bold',
+  },
+  inputGroup: {
+    marginBottom: 25,
+  },
+  inputLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1b1b1b',
+    marginBottom: 8,
+    fontFamily: 'Montserrat-SemiBold',
+  },
+  inputField: {
+    height: 59,
+    borderRadius: 30,
+    borderWidth: 1,
+    borderColor: '#4682B4',
+    backgroundColor: '#fff',
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+  },
+  textInput: {
+    fontSize: 16,
+    color: '#333',
+    fontFamily: 'Montserrat-Regular',
+  },
+  genderOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  genderOption: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: '#4682B4',
+    backgroundColor: '#fff',
+  },
+  selectedGender: {
+    backgroundColor: '#4682B4',
+  },
+  genderText: {
+    fontSize: 14,
+    color: '#4682B4',
+    fontFamily: 'Montserrat-Medium',
+  },
+  selectedGenderText: {
+    color: '#fff',
+  },
+  saveButton: {
+    backgroundColor: '#4682B4',
+    borderRadius: 30,
+    paddingVertical: 16,
+    paddingHorizontal: 58,
+    alignSelf: 'center',
+    marginTop: 40,
+    marginBottom: 30,
+    shadowColor: '#4682B4',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 5,
+    minWidth: 160,
+  },
+  disabledButton: {
+    backgroundColor: '#bdc3c7',
+    shadowColor: '#bdc3c7',
+  },
+  saveButtonText: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: '600',
+    fontFamily: 'Montserrat-Medium',
+    textAlign: 'center',
+  },
+  bottomSpacing: {
+    height: 30,
+  },
+});

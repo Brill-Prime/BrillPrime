@@ -197,6 +197,49 @@ describe('startup route guard', () => {
       }),
     ).toBeNull();
   });
+
+  it.each([
+    ['consumer', 'not_required', '/profile'],
+    ['consumer', 'not_required', '/profile/consumer-edit'],
+    ['merchant', 'approved', '/profile'],
+    ['merchant', 'approved', '/profile/edit'],
+    ['driver', 'approved', '/profile'],
+    ['driver', 'approved', '/profile/consumer-edit'],
+  ] as const)('allows an authenticated %s user to open %s', (role, verificationStatus, path) => {
+    expect(
+      getGuardRedirect(path, {
+        hasSession: true,
+        onboardingCompleted: true,
+        role,
+        verificationStatus,
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps profile routes protected from signed-out users', () => {
+    expect(
+      getGuardRedirect('/profile', {
+        hasSession: false,
+        onboardingCompleted: true,
+        role: null,
+      }),
+    ).toBe('/auth/role-selection');
+  });
+
+  it.each([
+    ['consumer', 'not_required', '/profile/edit'],
+    ['driver', 'approved', '/profile/edit'],
+    ['merchant', 'approved', '/profile/consumer-edit'],
+  ] as const)('returns a mismatched %s edit route to the profile screen', (role, verificationStatus, path) => {
+    expect(
+      getGuardRedirect(path, {
+        hasSession: true,
+        onboardingCompleted: true,
+        role,
+        verificationStatus,
+      }),
+    ).toBe('/profile');
+  });
 });
 
 describe('auth error mapping', () => {
