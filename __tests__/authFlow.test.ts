@@ -74,7 +74,7 @@ describe('startup route guard', () => {
   );
 
   it.each(['merchant', 'driver'] as const)(
-    'routes a pending %s account to verification pending',
+    'routes a pending %s account to app entry',
     (role) => {
       expect(
         getGuardDestination({
@@ -82,6 +82,57 @@ describe('startup route guard', () => {
           onboardingCompleted: true,
           role,
           verificationStatus: 'pending',
+        }),
+      ).toBe('/app-entry');
+    },
+  );
+
+  it.each([
+    ['merchant', '/home/merchant'],
+    ['merchant', '/dashboard/merchant'],
+    ['merchant', '/merchant/inventory'],
+    ['driver', '/home/driver'],
+    ['driver', '/dashboard/driver'],
+    ['driver', '/orders/driver-orders'],
+  ] as const)(
+    'allows a pending %s account to access %s',
+    (role, path) => {
+      expect(
+        getGuardRedirect(path, {
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+          verificationStatus: 'pending',
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(['merchant', 'driver'] as const)(
+    'sends a pending %s account from auth and onboarding routes to app entry',
+    (role) => {
+      const state = {
+        hasSession: true,
+        onboardingCompleted: true,
+        role,
+        verificationStatus: 'pending',
+      } as const;
+
+      expect(getGuardRedirect('/auth/signin', state)).toBe('/app-entry');
+      expect(getGuardRedirect('/onboarding/screen1', state)).toBe('/app-entry');
+      expect(getGuardRedirect('/auth/reset-password', state)).toBeNull();
+    },
+  );
+
+  it.each(['merchant', 'driver'] as const)(
+    'keeps a %s account with unknown verification status gated',
+    (role) => {
+      expect(
+        getGuardDestination({
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+          verificationStatus: null,
         }),
       ).toBe('/auth/verification-pending');
     },
