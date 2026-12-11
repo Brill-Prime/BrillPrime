@@ -1,36 +1,34 @@
-import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
 
-import { BrandText } from '../../components/BrandText';
-import { colors, spacing, typography } from '../../constants/theme';
+import { useAuthStatus } from '../../features/auth/authStatus';
+import { getHomeRoute } from '../../lib/homeNavigation';
 
 export default function AppEntryScreen() {
+  const router = useRouter();
+  const { initialized, profileReady, session, role } = useAuthStatus();
+
+  useEffect(() => {
+    if (!initialized || !profileReady || !session || !role) {
+      return;
+    }
+
+    router.replace(getHomeRoute(role));
+  }, [initialized, profileReady, role, router, session]);
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.content}>
-        <BrandText weight="bold" style={styles.title}>
-          BrillPrime Coming soon!...
-        </BrandText>
-      </View>
-      {/* TODO: Replace this placeholder after onboarding scope is approved. */}
-    </SafeAreaView>
+    <View style={styles.container}>
+      <ActivityIndicator size="large" color="#4682B4" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
+  container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  title: {
-    color: colors.primary,
-    fontSize: typography.fontSize.title,
-    lineHeight: typography.lineHeight.title,
+    backgroundColor: '#fff',
   },
 });

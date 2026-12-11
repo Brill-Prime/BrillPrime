@@ -43,6 +43,12 @@
           ]
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow BrillPrime to find nearby merchants and track active deliveries."
+        }
+      ],
       "expo-web-browser",
       "expo-status-bar",
       "expo-asset"

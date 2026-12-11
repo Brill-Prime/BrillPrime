@@ -16,6 +16,7 @@ import { getOnboardingCompleted } from '../lib/onboardingStorage';
 import { AuthStatusProvider, useAuthStatus } from '../features/auth/authStatus';
 import { getGuardRedirect } from '../features/auth/routeGuard';
 import { AlertProvider } from '../components/AlertProvider';
+import { HomeAuthProvider } from '../lib/home/HomeAuthContext';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {
   if (__DEV__) {
@@ -116,14 +117,16 @@ export default function RootLayout() {
       <IconFontAvailabilityContext.Provider value={iconFontLoaded}>
         <LaunchStatusContext.Provider value={{ onboardingCompleted, setOnboardingCompleted }}>
           <AuthStatusProvider>
-            <AlertProvider>
-              <SafeAreaProvider>
-                <AppNavigator
-                  fontsReady={fontLoadsSettled}
-                  onboardingCompleted={onboardingCompleted}
-                />
-              </SafeAreaProvider>
-            </AlertProvider>
+            <HomeAuthProvider>
+              <AlertProvider>
+                <SafeAreaProvider>
+                  <AppNavigator
+                    fontsReady={fontLoadsSettled}
+                    onboardingCompleted={onboardingCompleted}
+                  />
+                </SafeAreaProvider>
+              </AlertProvider>
+            </HomeAuthProvider>
           </AuthStatusProvider>
         </LaunchStatusContext.Provider>
       </IconFontAvailabilityContext.Provider>
@@ -192,6 +195,12 @@ function AppNavigator({
         <Stack.Screen name="(onboarding)" />
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(app)" />
+        <Stack.Screen name="home/consumer" />
+        <Stack.Screen name="home/merchant" />
+        <Stack.Screen name="home/driver" />
+        <Stack.Screen name="dashboard/consumer" />
+        <Stack.Screen name="dashboard/merchant" />
+        <Stack.Screen name="dashboard/driver" />
       </Stack>
     </>
   );

@@ -65,7 +65,11 @@ export function getGuardRedirect(
   }
 
   if (state.hasSession && isAuthorizedRole(state.role, state.verificationStatus)) {
-    return currentPath === '/app-entry' ? null : '/app-entry';
+    const isRoleExperienceRoute =
+      /^\/(home|dashboard)\/(consumer|merchant|driver)$/.test(currentPath);
+    return currentPath === '/app-entry' || isRoleExperienceRoute
+      ? null
+      : '/app-entry';
   }
 
   if (

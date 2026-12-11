@@ -52,7 +52,7 @@ export const UserMarker: React.FC<UserMarkerProps> = ({ isMoving, heading }) => 
   <View
     style={[
       styles.userLocationPin,
-      isMoving && heading && { transform: [{ rotate: `${heading}deg` }] },
+      isMoving && heading !== undefined && { transform: [{ rotate: `${heading}deg` }] },
     ]}
   >
     <View style={styles.pinTop}>

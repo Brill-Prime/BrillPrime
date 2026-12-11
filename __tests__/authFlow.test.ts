@@ -97,6 +97,34 @@ describe('startup route guard', () => {
     expect(getGuardRedirect('/app-entry', state)).toBe('/auth/role-selection');
   });
 
+  it.each([
+    '/home/consumer',
+    '/home/merchant',
+    '/home/driver',
+    '/dashboard/consumer',
+    '/dashboard/merchant',
+    '/dashboard/driver',
+  ])('keeps an authorized user on the role experience route %s', (path) => {
+    expect(
+      getGuardRedirect(path, {
+        hasSession: true,
+        onboardingCompleted: true,
+        role: 'consumer',
+        verificationStatus: 'not_required',
+      }),
+    ).toBeNull();
+  });
+
+  it('redirects signed-out users away from role experience routes', () => {
+    expect(
+      getGuardRedirect('/home/consumer', {
+        hasSession: false,
+        onboardingCompleted: true,
+        role: null,
+      }),
+    ).toBe('/auth/role-selection');
+  });
+
   it('keeps the splash route mounted until its startup decision is ready', () => {
     expect(
       getGuardRedirect('/index', {
