@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authService } from '../services/authService';
-import { useAuth } from './AuthContext';
+import { useAuthStatus } from '../features/auth/authStatus';
+import { supabase } from '../lib/supabase';
 
 interface MerchantContextType {
   merchantId: string | null;
@@ -13,10 +13,11 @@ interface MerchantContextType {
 const MerchantContext = createContext<MerchantContextType | undefined>(undefined);
 
 export const MerchantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { initialized, profileReady, role, session } = useAuthStatus();
   const [merchantId, setMerchantIdState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const firebaseUid = user?.firebaseUid || user?.uid || user?.id;
+  const userId = session?.user.id ?? null;
+  const authLoading = !initialized || !profileReady;
 
   const loadMerchantId = useCallback(async () => {
     if (authLoading) {
@@ -25,52 +26,59 @@ export const MerchantProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setIsLoading(true);
     try {
-      if (!isAuthenticated || user?.role !== 'merchant' || !firebaseUid) {
+      if (!userId || role !== 'merchant') {
         setMerchantIdState(null);
-        await AsyncStorage.multiRemove(['merchantId', 'merchantIdUserUid']);
+        await AsyncStorage.multiRemove(['merchantId', 'merchantIdUserId', 'merchantIdUserUid']);
         return;
       }
 
-      const [[, storedId], [, storedUserUid]] = await AsyncStorage.multiGet([
+      const [[, storedId], [, storedUserId]] = await AsyncStorage.multiGet([
         'merchantId',
-        'merchantIdUserUid',
+        'merchantIdUserId',
       ]);
 
-      const normalizedMerchantId =
-        user.merchantId ||
-        (storedUserUid === firebaseUid ? storedId : null) ||
-        await authService.resolveMerchantIdFromSupabase(firebaseUid);
+      let normalizedMerchantId = storedUserId === userId ? storedId : null;
+      if (!normalizedMerchantId) {
+        if (!supabase) throw new Error('Supabase is not configured.');
+        const { data, error } = await supabase
+          .from('merchants')
+          .select('id')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (error) throw error;
+        normalizedMerchantId = data?.id ?? null;
+      }
 
       if (normalizedMerchantId) {
         setMerchantIdState(normalizedMerchantId);
         await AsyncStorage.multiSet([
           ['merchantId', normalizedMerchantId],
-          ['merchantIdUserUid', firebaseUid],
+          ['merchantIdUserId', userId],
         ]);
         return;
       }
 
       setMerchantIdState(null);
-      await AsyncStorage.multiRemove(['merchantId', 'merchantIdUserUid']);
+      await AsyncStorage.multiRemove(['merchantId', 'merchantIdUserId', 'merchantIdUserUid']);
     } catch (error) {
       console.error('Error loading merchant ID:', error);
       setMerchantIdState(null);
     } finally {
       setIsLoading(false);
     }
-  }, [authLoading, firebaseUid, isAuthenticated, user?.merchantId, user?.role]);
+  }, [authLoading, role, userId]);
 
   const setMerchantId = useCallback(async (id: string | null) => {
     setMerchantIdState(id);
-    if (id && firebaseUid) {
+    if (id && userId) {
       await AsyncStorage.multiSet([
         ['merchantId', id],
-        ['merchantIdUserUid', firebaseUid],
+        ['merchantIdUserId', userId],
       ]);
     } else {
-      await AsyncStorage.multiRemove(['merchantId', 'merchantIdUserUid']);
+      await AsyncStorage.multiRemove(['merchantId', 'merchantIdUserId', 'merchantIdUserUid']);
     }
-  }, [firebaseUid]);
+  }, [userId]);
 
   useEffect(() => {
     void loadMerchantId();

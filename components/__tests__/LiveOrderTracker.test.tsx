@@ -44,20 +44,6 @@ jest.mock(
   }),
   { virtual: true },
 );
-jest.mock('../../config/firebase', () => ({
-  auth: null,
-  db: null,
-  storage: null,
-}), { virtual: true });
-jest.mock('../../config/supabase', () => ({
-  supabase: {
-    channel: jest.fn(() => ({
-      on: jest.fn().mockReturnThis(),
-      subscribe: jest.fn(),
-    })),
-    removeChannel: jest.fn(),
-  },
-}), { virtual: true });
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: jest.fn(),

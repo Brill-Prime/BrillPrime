@@ -2,8 +2,6 @@
 
 export interface User {
   id: string;
-  uid?: string; // Firebase UID
-  firebaseUid?: string;
   email: string;
   firstName?: string;
   lastName?: string;
@@ -197,7 +195,6 @@ export interface SignUpRequest {
   password: string;
   confirmPassword?: string;
   role: "consumer" | "merchant" | "driver";
-  firebaseUid?: string;
 }
 
 export interface SignInRequest {

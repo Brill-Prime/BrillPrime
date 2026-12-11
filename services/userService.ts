@@ -4,6 +4,7 @@
 import { apiClient, ApiResponse } from './api';
 import { authService } from './authService';
 import { User, UpdateProfileRequest } from './types';
+import { supabase } from '../lib/supabase';
 
 class UserService {
   // Validate profile update data
@@ -140,12 +141,15 @@ class UserService {
     }
 
     try {
-      const user = await authService.getStoredUser();
-      if (!user || !user.id) {
+      if (!supabase) {
+        return { success: false, error: 'Supabase is not configured.' };
+      }
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      const userId = authData.user?.id;
+      if (!userId) {
         return { success: false, error: 'User not found' };
       }
-
-      const { supabase } = await import('../config/supabase');
       
       // Convert image URI to blob for upload
       let blob: Blob;
@@ -164,7 +168,7 @@ class UserService {
 
       // Generate unique filename
       const fileExt = blob.type.split('/')[1] || 'jpg';
-      const fileName = `${user.id}-${Date.now()}.${fileExt}`;
+      const fileName = `${userId}-${Date.now()}.${fileExt}`;
       const filePath = `profile-photos/${fileName}`;
 
       // Upload to Supabase Storage

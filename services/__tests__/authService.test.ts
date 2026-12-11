@@ -1,94 +1,75 @@
-jest.mock('../api', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    callFunctionPost: jest.fn(),
-    setAuthToken: jest.fn(),
+jest.mock('../../lib/supabase', () => ({
+  supabase: {
+    auth: {
+      getSession: jest.fn(),
+      getUser: jest.fn(),
+      signInWithPassword: jest.fn(),
+      updateUser: jest.fn(),
+    },
   },
 }));
 
-jest.mock('../../config/firebase', () => ({
-  auth: { currentUser: null },
-}), { virtual: true });
-
-jest.mock('firebase/auth', () => ({
-  onAuthStateChanged: jest.fn(() => jest.fn()),
-  signOut: jest.fn(),
-}), { virtual: true });
-
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  multiRemove: jest.fn().mockResolvedValue(undefined),
-  multiSet: jest.fn().mockResolvedValue(undefined),
-  getItem: jest.fn().mockResolvedValue(null),
-}));
-
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { signOut as firebaseSignOut } from 'firebase/auth';
-import { apiClient } from '../api';
+import { supabase } from '../../lib/supabase';
 import { authService } from '../authService';
-import { API_ENDPOINTS } from '../apiEndpoints';
 
-describe('AuthService session and profile behavior', () => {
+const mockAuth = supabase!.auth as unknown as {
+  getSession: jest.Mock;
+  getUser: jest.Mock;
+  signInWithPassword: jest.Mock;
+  updateUser: jest.Mock;
+};
+
+describe('Supabase auth service', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (firebaseSignOut as jest.Mock).mockResolvedValue(undefined);
   });
 
-  it('resolves an existing profile through the profile function, not user-sync GET', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValue({
-      success: true,
-      data: { id: 'database-user-id', role: 'merchant' },
+  it('returns the active Supabase access token', async () => {
+    mockAuth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'supabase-access-token' } },
+      error: null,
     });
 
-    const firebaseUser = {
-      uid: 'firebase-user-id',
-      displayName: 'Merchant User',
-      phoneNumber: null,
-      getIdToken: jest.fn().mockResolvedValue('firebase-id-token'),
-    };
-
-    await expect(authService.ensureUserProfile(firebaseUser as never, 'consumer')).resolves.toBe('merchant');
-
-    expect(apiClient.get).toHaveBeenCalledWith(API_ENDPOINTS.PROFILE.GET);
-    expect(apiClient.callFunctionPost).not.toHaveBeenCalled();
+    await expect(authService.getToken()).resolves.toBe('supabase-access-token');
   });
 
-  it('creates a missing profile through user-sync POST', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValue({ success: false, error: 'Profile not found' });
-    (apiClient.callFunctionPost as jest.Mock).mockResolvedValue({
-      success: true,
-      data: { id: 'database-user-id' },
+  it('returns null when no Supabase session exists', async () => {
+    mockAuth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: null,
     });
-    const firebaseUser = {
-      uid: 'firebase-user-id',
-      displayName: 'Merchant User',
-      phoneNumber: null,
-      getIdToken: jest.fn().mockResolvedValue('firebase-id-token'),
-    };
 
-    await expect(authService.ensureUserProfile(firebaseUser as never, 'merchant')).resolves.toBe('merchant');
-
-    expect(apiClient.get).toHaveBeenCalledWith(API_ENDPOINTS.PROFILE.GET);
-    expect(apiClient.callFunctionPost).toHaveBeenCalledWith('user-sync', {
-      role: 'merchant',
-      fullName: 'Merchant User',
-      phoneNumber: '',
-    }, expect.any(Object));
+    await expect(authService.getToken()).resolves.toBeNull();
   });
 
-  it('completes local Firebase sign-out without calling a backend logout endpoint', async () => {
-    await authService.signOut();
+  it('verifies the current password before updating it', async () => {
+    mockAuth.getUser.mockResolvedValue({
+      data: { user: { email: 'person@example.com' } },
+      error: null,
+    });
+    mockAuth.signInWithPassword.mockResolvedValue({ error: null });
+    mockAuth.updateUser.mockResolvedValue({ error: null });
 
-    expect(firebaseSignOut).toHaveBeenCalledTimes(1);
-    expect(apiClient.setAuthToken).toHaveBeenCalledWith('');
-    expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(1);
-    expect(apiClient.post).not.toHaveBeenCalled();
+    await authService.changePassword('old-password', 'new-password');
+
+    expect(mockAuth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'person@example.com',
+      password: 'old-password',
+    });
+    expect(mockAuth.updateUser).toHaveBeenCalledWith({ password: 'new-password' });
   });
 
-  it('surfaces Firebase sign-out failures instead of reporting a false logout', async () => {
-    (firebaseSignOut as jest.Mock).mockRejectedValueOnce(new Error('Firebase sign-out failed'));
+  it('does not update the password if current-password verification fails', async () => {
+    mockAuth.getUser.mockResolvedValue({
+      data: { user: { email: 'person@example.com' } },
+      error: null,
+    });
+    mockAuth.signInWithPassword.mockResolvedValue({
+      error: new Error('Invalid credentials'),
+    });
 
-    await expect(authService.signOut()).rejects.toThrow('Firebase sign-out failed');
-    expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+    await expect(authService.changePassword('wrong-password', 'new-password'))
+      .rejects.toThrow('Invalid credentials');
+    expect(mockAuth.updateUser).not.toHaveBeenCalled();
   });
 });

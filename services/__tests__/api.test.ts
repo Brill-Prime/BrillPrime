@@ -55,7 +55,6 @@ describe('ApiClient request reliability', () => {
     const requestHeaders = new Headers(options.headers);
     expect(requestHeaders.get('apikey')).toBe('test-anon-key');
     expect(requestHeaders.get('authorization')).toBe('Bearer supabase-access-token');
-    expect(requestHeaders.has('x-firebase-uid')).toBe(false);
   });
 
   it('retries a transient GET with a fresh abort signal and a bounded retry count', async () => {
