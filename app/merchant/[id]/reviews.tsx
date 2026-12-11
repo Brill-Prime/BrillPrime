@@ -39,10 +39,6 @@ export default function MerchantReviewsScreen() {
   const [newReview, setNewReview] = useState<NewReview>({ rating: 0, comment: '' });
   const [isLoading, setIsLoading] = useState(false);
 
-  useEffect(() => {
-    loadReviews();
-  }, [merchantId]);
-
   const loadReviews = async () => {
     try {
       setLoading(true);
@@ -62,6 +58,10 @@ export default function MerchantReviewsScreen() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadReviews();
+  }, [merchantId]);
 
   const renderStars = (rating: number) => {
     return (

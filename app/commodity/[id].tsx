@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   Image,
   Dimensions,
+  type ScaledSize,
   Alert,
   Modal,
   TextInput,
@@ -33,17 +34,6 @@ export default function CommodityDetailScreen() {
   const [quantity, setQuantity] = useState(1);
   const [showQuantityModal, setShowQuantityModal] = useState(false);
   const [cartItems, setCartItems] = useState<any[]>([]);
-
-  useEffect(() => {
-    loadCommodityDetails();
-    loadCartItems();
-
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      setScreenDimensions(window);
-    });
-
-    return () => subscription?.remove();
-  }, [id]);
 
   const loadCommodityDetails = async () => {
     if (!id) return;
@@ -115,6 +105,17 @@ export default function CommodityDetailScreen() {
       console.error('Error loading cart items:', error);
     }
   };
+
+  useEffect(() => {
+    loadCommodityDetails();
+    loadCartItems();
+
+    const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize; screen: ScaledSize }) => {
+      setScreenDimensions(window);
+    });
+
+    return () => subscription?.remove();
+  }, [id]);
 
   const addToCart = async () => {
     if (!selectedMerchant || !commodity) {

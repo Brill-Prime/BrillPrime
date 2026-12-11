@@ -209,7 +209,7 @@ export default function CommoditiesScreen() {
   const addToCart = async (commodity: any) => {
     try {
       const cartItem = {
-        id: `cart_${commodity.id}_${Date.now()}`,
+        id: createCartItemId(commodity.id),
         commodityId: commodity.id,
         commodityName: commodity.name,
         merchantId: commodity.merchantId || 'unknown',
@@ -524,12 +524,16 @@ export default function CommoditiesScreen() {
                   </Text>
                 </View>
               )
-            ) : null
+            ) : undefined
           }
         />
       </View>
     </FormErrorBoundary>
   );
+}
+
+function createCartItemId(commodityId: string): string {
+  return `cart_${commodityId}_${Date.now()}`;
 }
 
 const styles = StyleSheet.create({

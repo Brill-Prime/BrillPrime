@@ -18,7 +18,7 @@ import {
   saveAddress as saveSavedAddress,
   setDefaultAddress as setSavedDefaultAddress,
 } from '../../lib/profileData';
-import { validateAddress } from '../../utils/addressValidation';
+import { validateAddressWithGeolocation } from '../../utils/addressValidation';
 
 interface Address {
   id: string;
@@ -98,7 +98,7 @@ export default function AddressesScreen() {
 
     // Validate address
     try {
-      const validation = await validateAddress(newAddress.address);
+      const validation = await validateAddressWithGeolocation(newAddress.address);
 
       if (!validation.isValid) {
         Alert.alert('Invalid Address', validation.error || 'Please enter a valid address');
