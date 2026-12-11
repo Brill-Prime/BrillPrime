@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
+import { getHomeRoute } from '../homeNavigation';
 import { useHomeAuth, type HomeRole } from './HomeAuthContext';
 
 export function HomeRoleGate({ role, children }: { role: HomeRole; children: React.ReactNode }) {
@@ -15,17 +16,7 @@ export function HomeRoleGate({ role, children }: { role: HomeRole; children: Rea
       return;
     }
     if (profile && profile.role !== role) {
-      switch (profile.role) {
-        case 'consumer':
-          router.replace('/home/consumer');
-          break;
-        case 'merchant':
-          router.replace('/home/merchant');
-          break;
-        case 'driver':
-          router.replace('/home/driver');
-          break;
-      }
+      router.replace(getHomeRoute(profile.role));
     }
   }, [isLoading, profile, role, router, session]);
 

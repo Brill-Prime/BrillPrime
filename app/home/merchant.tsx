@@ -13,10 +13,10 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AlertProvider, useAlert } from '../../components/AlertProvider';
 import Map, { PROVIDER_GOOGLE, Marker } from '../../components/Map';
-import { useHomeAuth } from '../_components/HomeAuthContext';
-import { HomeRoleGate } from '../_components/HomeRoleGate';
-import { homeDataService } from '../_components/homeDataService';
-import { homeLocationService } from '../_components/homeLocationService';
+import { useHomeAuth } from '../../lib/home/HomeAuthContext';
+import { HomeRoleGate } from '../../lib/home/HomeRoleGate';
+import { homeDataService } from '../../lib/home/homeDataService';
+import { homeLocationService } from '../../lib/home/homeLocationService';
 
 const { width, height } = Dimensions.get('window');
 

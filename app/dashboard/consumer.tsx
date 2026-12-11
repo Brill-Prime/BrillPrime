@@ -4,9 +4,9 @@ import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { HomeRoleGate } from "../_components/HomeRoleGate";
-import { useHomeAuth } from "../_components/HomeAuthContext";
-import { homeDataService } from "../_components/homeDataService";
+import { HomeRoleGate } from "../../lib/home/HomeRoleGate";
+import { useHomeAuth } from "../../lib/home/HomeAuthContext";
+import { homeDataService } from "../../lib/home/homeDataService";
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 type ConsumerFeature = {

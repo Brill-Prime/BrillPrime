@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandText } from '../components/BrandText';
 import { colors, spacing, typography } from '../constants/theme';
-import { useHomeAuth } from './_components/HomeAuthContext';
+import { getHomeRoute } from '../lib/homeNavigation';
+import { useHomeAuth } from '../lib/home/HomeAuthContext';
 
 export default function AppEntryScreen() {
   const router = useRouter();
@@ -13,17 +14,7 @@ export default function AppEntryScreen() {
 
   useEffect(() => {
     if (isLoading || !session || !profile) return;
-    switch (profile.role) {
-      case 'consumer':
-        router.replace('/home/consumer');
-        break;
-      case 'merchant':
-        router.replace('/home/merchant');
-        break;
-      case 'driver':
-        router.replace('/home/driver');
-        break;
-    }
+    router.replace(getHomeRoute(profile.role));
   }, [isLoading, profile, router, session]);
 
   return (

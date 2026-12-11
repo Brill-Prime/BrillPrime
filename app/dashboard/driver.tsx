@@ -3,9 +3,9 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from "rea
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { HomeRoleGate } from "../_components/HomeRoleGate";
-import { useHomeAuth } from "../_components/HomeAuthContext";
-import { homeDataService, type HomeDriver, type HomeOrder } from "../_components/homeDataService";
+import { HomeRoleGate } from "../../lib/home/HomeRoleGate";
+import { useHomeAuth } from "../../lib/home/HomeAuthContext";
+import { homeDataService, type HomeDriver, type HomeOrder } from "../../lib/home/homeDataService";
 
 type DriverFeature = {
   id: string;

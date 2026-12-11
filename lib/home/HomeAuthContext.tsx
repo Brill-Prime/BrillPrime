@@ -1,9 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../supabase';
+import type { HomeRole } from '../homeNavigation';
 
-export type HomeRole = 'consumer' | 'merchant' | 'driver';
+export type { HomeRole } from '../homeNavigation';
 
 export interface HomeProfile {
   id: string;

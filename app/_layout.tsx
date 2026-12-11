@@ -9,7 +9,7 @@ import { typography } from '../constants/theme';
 import { FontAvailabilityContext } from '../lib/fontAvailability';
 import { LaunchStatusContext } from '../lib/launchStatus';
 import { getOnboardingCompleted } from '../lib/onboardingStorage';
-import { HomeAuthProvider } from './_components/HomeAuthContext';
+import { HomeAuthProvider } from '../lib/home/HomeAuthContext';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {
   console.warn('Unable to keep the native splash screen visible.', error);

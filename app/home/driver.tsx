@@ -18,10 +18,10 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { AlertProvider, useAlert } from "../../components/AlertProvider";
 import Map, { Marker, PROVIDER_GOOGLE } from "../../components/Map";
-import { useHomeAuth } from "../_components/HomeAuthContext";
-import { HomeRoleGate } from "../_components/HomeRoleGate";
-import { homeDataService, type HomeOrder } from "../_components/homeDataService";
-import { homeLocationService, type HomeLocation } from "../_components/homeLocationService";
+import { useHomeAuth } from "../../lib/home/HomeAuthContext";
+import { HomeRoleGate } from "../../lib/home/HomeRoleGate";
+import { homeDataService, type HomeOrder } from "../../lib/home/homeDataService";
+import { homeLocationService, type HomeLocation } from "../../lib/home/homeLocationService";
 
 // Real-time Map component
 const RealTimeMapComponent = React.memo(({ region,

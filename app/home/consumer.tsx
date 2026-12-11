@@ -7,14 +7,14 @@ import { debounce } from 'lodash';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AlertProvider, useAlert } from '../../components/AlertProvider';
-import ErrorBoundary from '../_components/ErrorBoundary';
+import ErrorBoundary from '../../components/home/ErrorBoundary';
 import Map, { Marker, PROVIDER_GOOGLE } from '../../components/Map';
-import MerchantDetailsModal from '../_components/MerchantDetailsModal';
+import MerchantDetailsModal from '../../components/home/MerchantDetailsModal';
 import { UserMarker, MerchantMarker, DriverMarker } from '../../components/MapMarkers';
-import { useHomeAuth } from '../_components/HomeAuthContext';
-import { HomeRoleGate } from '../_components/HomeRoleGate';
-import { homeDataService } from '../_components/homeDataService';
-import { homeLocationService } from '../_components/homeLocationService';
+import { useHomeAuth } from '../../lib/home/HomeAuthContext';
+import { HomeRoleGate } from '../../lib/home/HomeRoleGate';
+import { homeDataService } from '../../lib/home/homeDataService';
+import { homeLocationService } from '../../lib/home/homeLocationService';
 
 // Define missing types
 interface Driver {

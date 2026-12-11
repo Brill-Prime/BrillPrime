@@ -3,9 +3,9 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Dimensions
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from '@expo/vector-icons';
-import { HomeRoleGate } from "../_components/HomeRoleGate";
-import { useHomeAuth } from "../_components/HomeAuthContext";
-import { homeDataService, type MerchantHomeData } from "../_components/homeDataService";
+import { HomeRoleGate } from "../../lib/home/HomeRoleGate";
+import { useHomeAuth } from "../../lib/home/HomeAuthContext";
+import { homeDataService, type MerchantHomeData } from "../../lib/home/homeDataService";
 
 type MerchantFeature = {
   id: string;
