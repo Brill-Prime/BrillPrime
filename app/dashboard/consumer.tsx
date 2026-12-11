@@ -7,6 +7,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { HomeRoleGate } from "../../lib/home/HomeRoleGate";
 import { useHomeAuth } from "../../lib/home/HomeAuthContext";
 import { homeDataService } from "../../lib/home/homeDataService";
+import { useFeatureData } from "../../contexts/FeatureDataContext";
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 type ConsumerFeature = {
@@ -21,6 +22,7 @@ function ConsumerDashboardContent() {
   const router = useRouter();
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
   const { profile, session, signOut } = useHomeAuth();
+  const { cartCount } = useFeatureData();
 
   useEffect(() => {
     const subscription = Dimensions.addEventListener('change', (event: { window: ScaledSize }) => {
@@ -150,6 +152,11 @@ function ConsumerDashboardContent() {
             onPress={() => router.push('/cart')}
           >
             <Ionicons name="cart-outline" size={24} color="white" />
+            {cartCount > 0 && (
+              <View style={styles.cartBadge}>
+                <Text style={styles.cartBadgeText}>{cartCount}</Text>
+              </View>
+            )}
           </TouchableOpacity>
           <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
             <Text style={styles.signOutText}>Sign Out</Text>

@@ -1,89 +1,149 @@
-jest.mock('../api', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    put: jest.fn(),
-    delete: jest.fn(),
-  },
-}));
-
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  __esModule: true,
-  default: {
-    getItem: jest.fn(),
-    setItem: jest.fn(),
-    multiSet: jest.fn(),
-    multiRemove: jest.fn(),
-  },
-}));
-
 jest.mock('../../lib/supabase', () => ({
   supabase: {
     auth: {
-      getSession: jest.fn().mockResolvedValue({
-        data: { session: { access_token: 'supabase-token' } },
-      }),
+      getSession: jest.fn(),
     },
+    from: jest.fn(),
+    rpc: jest.fn(),
   },
 }));
 
-jest.mock('../authService', () => ({
-  authService: {
-    getToken: jest.fn(),
-  },
-}));
-
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../lib/supabase';
-import { apiClient } from '../api';
 import { cartService } from '../cartService';
 
-describe('cartService API routes', () => {
+const mockSupabase = supabase as unknown as {
+  auth: { getSession: jest.Mock };
+  from: jest.Mock;
+  rpc: jest.Mock;
+};
+
+function createQuery(result: { data?: unknown; error: unknown }) {
+  const query = {
+    select: jest.fn(() => query),
+    update: jest.fn(() => query),
+    delete: jest.fn(() => query),
+    eq: jest.fn(() => query),
+    order: jest.fn(() => query),
+    then: (
+      resolve: (value: typeof result) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) => Promise.resolve(result).then(resolve, reject),
+  };
+  return query;
+}
+
+describe('cartService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (supabase?.auth.getSession as jest.Mock).mockResolvedValue({
-      data: { session: { access_token: 'supabase-token' } },
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'consumer-1' } } },
+      error: null,
     });
-    (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
-    (AsyncStorage.setItem as jest.Mock).mockResolvedValue(undefined);
-    (AsyncStorage.multiSet as jest.Mock).mockResolvedValue(undefined);
-    (AsyncStorage.multiRemove as jest.Mock).mockResolvedValue(undefined);
-    (apiClient.get as jest.Mock).mockResolvedValue({ success: true, data: { data: [] } });
-    (apiClient.post as jest.Mock).mockResolvedValue({ success: true, data: {} });
-    (apiClient.put as jest.Mock).mockResolvedValue({ success: true, data: {} });
-    (apiClient.delete as jest.Mock).mockResolvedValue({ success: true, data: {} });
+    mockSupabase.rpc.mockResolvedValue({ error: null });
   });
 
-  it('uses the deployed cart Edge Function slugs for read and add', async () => {
-    await cartService.getCartItems();
-    await cartService.addToCart({
-      id: 'item-1',
-      commodityId: 'product-1',
-      commodityName: 'Rice',
-      merchantId: 'merchant-1',
-      merchantName: 'Shop',
-      price: 10,
-      quantity: 2,
-      unit: 'kg',
+  it('loads cart references with catalog-derived fields for the signed-in user', async () => {
+    const query = createQuery({
+      data: [
+        {
+          id: 'cart-row-1',
+          product_id: 'product-1',
+          quantity: 2,
+          products: {
+            id: 'product-1',
+            name: 'Rice',
+            category: 'groceries',
+            unit: 'kg',
+            price: '125.50',
+            image_url: 'https://example.test/rice.png',
+            merchant_id: 'merchant-1',
+            is_available: true,
+            merchants: { id: 'merchant-1', name: 'Market', status: 'active' },
+          },
+        },
+        {
+          id: 'cart-row-2',
+          product_id: 'product-2',
+          quantity: 1,
+          products: {
+            id: 'product-2',
+            name: 'Beans',
+            category: 'groceries',
+            unit: 'kg',
+            price: '80',
+            image_url: null,
+            merchant_id: 'merchant-2',
+            is_available: false,
+            merchants: { id: 'merchant-2', name: 'Store', status: 'active' },
+          },
+        },
+      ],
+      error: null,
     });
+    mockSupabase.from.mockReturnValue(query);
 
-    expect(apiClient.get).toHaveBeenCalledWith('/functions/v1/cart-get');
-    expect(apiClient.post).toHaveBeenCalledWith('/functions/v1/cart-add', {
-      productId: 'product-1',
-      quantity: 2,
-    });
+    await expect(cartService.getCartItems()).resolves.toEqual([
+      {
+        id: 'cart-row-1',
+        commodityId: 'product-1',
+        commodityName: 'Rice',
+        merchantId: 'merchant-1',
+        merchantName: 'Market',
+        price: 125.5,
+        quantity: 2,
+        unit: 'kg',
+        category: 'groceries',
+        image: 'https://example.test/rice.png',
+        isAvailable: true,
+      },
+      {
+        id: 'cart-row-2',
+        commodityId: 'product-2',
+        commodityName: 'Beans',
+        merchantId: 'merchant-2',
+        merchantName: 'Store',
+        price: null,
+        quantity: 1,
+        unit: 'kg',
+        category: 'groceries',
+        image: null,
+        isAvailable: false,
+      },
+    ]);
+
+    expect(query.eq).toHaveBeenCalledWith('user_id', 'consumer-1');
   });
 
-  it('encodes item IDs and routes update, remove, and clear to their function slugs', async () => {
-    await cartService.updateQuantity('cart item/1', 3);
-    await cartService.removeFromCart('cart item/1');
+  it('uses the atomic add operation and rejects invalid quantities', async () => {
+    await cartService.addToCart('product-1', 3);
+
+    expect(mockSupabase.rpc).toHaveBeenCalledWith('cart_add_item', {
+      p_product_id: 'product-1',
+      p_quantity: 3,
+    });
+    expect(mockSupabase.rpc.mock.calls[0][1]).not.toHaveProperty('user_id');
+
+    await expect(cartService.addToCart('product-1', 100)).rejects.toThrow(
+      'Cart quantity is outside the allowed range.',
+    );
+    expect(mockSupabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits updates and deletes to the authenticated user', async () => {
+    const query = createQuery({ data: [], error: null });
+    mockSupabase.from.mockReturnValue(query);
+
+    await cartService.updateQuantity('cart-row-1', 4);
+    await cartService.removeFromCart('cart-row-1');
     await cartService.clearCart();
 
-    expect(apiClient.put).toHaveBeenCalledWith(
-      '/functions/v1/cart-update/cart%20item%2F1',
-      { quantity: 3 },
-    );
-    expect(apiClient.delete).toHaveBeenCalledWith('/functions/v1/cart-delete/cart%20item%2F1');
-    expect(apiClient.delete).toHaveBeenCalledWith('/functions/v1/cart-delete');
+    expect(mockSupabase.from).toHaveBeenCalledTimes(3);
+    expect(query.eq.mock.calls).toEqual([
+      ['id', 'cart-row-1'],
+      ['user_id', 'consumer-1'],
+      ['id', 'cart-row-1'],
+      ['user_id', 'consumer-1'],
+      ['user_id', 'consumer-1'],
+    ]);
   });
 });

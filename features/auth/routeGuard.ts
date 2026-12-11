@@ -80,6 +80,11 @@ export function getGuardRedirect(
   }
 
   const isProfileRoute = currentPath === '/profile' || currentPath.startsWith('/profile/');
+  const isConsumerShoppingRoute =
+    currentPath === '/cart' ||
+    currentPath.startsWith('/cart/') ||
+    currentPath === '/commodity' ||
+    currentPath.startsWith('/commodity/');
   if (state.hasSession && state.role && isProfileRoute) {
     if (currentPath === '/profile/edit' && state.role !== 'merchant') {
       return '/profile';
@@ -102,7 +107,12 @@ export function getGuardRedirect(
     const isSearchRoute =
       currentPath === '/search' ||
       currentPath.startsWith('/search/');
-    return currentPath === '/app-entry' || isRoleExperienceRoute || isProfileRoute || isFeatureRoute || isSearchRoute
+    return currentPath === '/app-entry' ||
+      isRoleExperienceRoute ||
+      isProfileRoute ||
+      isFeatureRoute ||
+      isSearchRoute ||
+      (state.role === 'consumer' && isConsumerShoppingRoute)
       ? null
       : '/app-entry';
   }
@@ -113,6 +123,9 @@ export function getGuardRedirect(
     (state.role === 'merchant' || state.role === 'driver')
   ) {
     if (isPendingBusinessRole(state.role, state.verificationStatus)) {
+      if (isConsumerShoppingRoute) {
+        return '/app-entry';
+      }
       return currentPath.startsWith('/auth/') ||
         currentPath.startsWith('/onboarding/')
         ? '/app-entry'

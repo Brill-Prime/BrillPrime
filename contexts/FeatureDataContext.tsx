@@ -10,6 +10,11 @@ import React, {
 import { AppState } from 'react-native';
 import { useAuthStatus } from '../features/auth/authStatus';
 import { supabase } from '../lib/supabase';
+import {
+  cartService,
+  MAX_CART_QUANTITY,
+  type CartItem,
+} from '../services/cartService';
 
 export interface AppSettings {
   pushNotifications: boolean;
@@ -63,9 +68,18 @@ interface FeatureDataContextValue {
   settings: AppSettings;
   favourites: FavouriteItem[];
   notifications: AppNotification[];
+  cartItems: CartItem[];
+  cartCount: number;
+  cartLoading: boolean;
+  cartLoadError: boolean;
   unreadCount: number;
   loading: boolean;
   refresh: () => Promise<void>;
+  refreshCart: () => Promise<void>;
+  addCartItem: (productId: string, quantity?: number) => Promise<void>;
+  updateCartItemQuantity: (itemId: string, quantity: number) => Promise<void>;
+  removeCartItem: (itemId: string) => Promise<void>;
+  clearCartItems: () => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   resetSettings: () => Promise<void>;
   addFavourite: (itemId: string, itemType: FavouriteItem['itemType']) => Promise<void>;
@@ -152,20 +166,37 @@ export function realtimeDeleteRequiresRefetch(eventType: string): boolean {
 }
 
 export function FeatureDataProvider({ children }: { children: React.ReactNode }) {
-  const { session, initialized } = useAuthStatus();
+  const { session, initialized, role } = useAuthStatus();
   const userId = session?.user.id ?? null;
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
   const [favourites, setFavourites] = useState<FavouriteItem[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartOwnerId, setCartOwnerId] = useState<string | null>(null);
+  const [cartLoading, setCartLoading] = useState(true);
+  const [cartLoadError, setCartLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const activeUserRef = useRef<string | null>(null);
+  const cartItemsRef = useRef<CartItem[]>([]);
+  const cartOwnerRef = useRef<string | null>(null);
+  const cartMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const setCartSnapshot = useCallback((items: CartItem[], ownerId: string | null) => {
+    cartItemsRef.current = items;
+    cartOwnerRef.current = ownerId;
+    setCartItems(items);
+    setCartOwnerId(ownerId);
+  }, []);
 
   const clearUserState = useCallback(() => {
     setSettings(defaultSettings);
     setFavourites([]);
     setNotifications([]);
+    setCartSnapshot([], null);
+    setCartLoadError(false);
+    setCartLoading(false);
     setLoading(false);
-  }, []);
+  }, [setCartSnapshot]);
 
   const refreshSettings = useCallback(async (activeUserId: string) => {
     if (!supabase) return;
@@ -224,6 +255,37 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     })));
   }, []);
 
+  const refreshCart = useCallback(async () => {
+    if (!initialized || !userId || role !== 'consumer') {
+      if (!userId || role !== 'consumer') {
+        setCartSnapshot([], null);
+        setCartLoadError(false);
+        setCartLoading(false);
+      }
+      return;
+    }
+
+    setCartLoading(true);
+    setCartLoadError(false);
+    try {
+      const items = await cartService.getCartItems();
+      if (activeUserRef.current === userId) {
+        setCartSnapshot(items, userId);
+        setCartLoadError(false);
+      }
+    } catch (error) {
+      if (activeUserRef.current === userId) {
+        setCartLoadError(true);
+      }
+      console.error('Unable to refresh the cart:', error);
+      throw error;
+    } finally {
+      if (activeUserRef.current === userId) {
+        setCartLoading(false);
+      }
+    }
+  }, [initialized, role, setCartSnapshot, userId]);
+
   const refresh = useCallback(async () => {
     if (!initialized || !userId) {
       clearUserState();
@@ -235,13 +297,14 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
         refreshSettings(userId),
         refreshFavourites(userId),
         refreshNotifications(userId),
+        refreshCart(),
       ]);
     } catch (error) {
       console.error('Unable to refresh signed-in feature data:', error);
     } finally {
       if (activeUserRef.current === userId) setLoading(false);
     }
-  }, [clearUserState, initialized, refreshFavourites, refreshNotifications, refreshSettings, userId]);
+  }, [clearUserState, initialized, refreshCart, refreshFavourites, refreshNotifications, refreshSettings, userId]);
 
   useEffect(() => {
     activeUserRef.current = userId;
@@ -265,6 +328,15 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => {
         void refreshNotifications(userId).catch((error) => console.error('Unable to refresh notifications:', error));
       })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
+        void refreshCart().catch(() => undefined);
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
+        void refreshCart().catch(() => undefined);
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'cart_items' }, () => {
+        void refreshCart().catch(() => undefined);
+      })
       .subscribe((status, error) => {
         if (status === 'SUBSCRIBED') {
           void refresh();
@@ -282,7 +354,130 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
       appStateSubscription.remove();
       void client.removeChannel(channel);
     };
-  }, [clearUserState, initialized, refresh, refreshFavourites, refreshNotifications, refreshSettings, userId]);
+  }, [clearUserState, initialized, refresh, refreshCart, refreshFavourites, refreshNotifications, refreshSettings, userId]);
+
+  const enqueueCartMutation = useCallback((operation: () => Promise<void>) => {
+    const queuedOperation = cartMutationQueueRef.current.then(operation);
+    cartMutationQueueRef.current = queuedOperation.catch(() => undefined);
+    return queuedOperation;
+  }, []);
+
+  const runCartMutation = useCallback((
+    update: (previous: CartItem[]) => CartItem[],
+    mutation: () => Promise<void>,
+  ) => {
+    if (!userId || role !== 'consumer') {
+      return Promise.reject(new Error('Consumer access is required.'));
+    }
+
+    return enqueueCartMutation(async () => {
+      if (activeUserRef.current !== userId) {
+        throw new Error('The active user has changed.');
+      }
+
+      const previous =
+        cartOwnerRef.current === userId ? cartItemsRef.current : [];
+      const optimisticItems = update(previous);
+      setCartSnapshot(optimisticItems, userId);
+      setCartLoadError(false);
+
+      try {
+        await mutation();
+      } catch (error) {
+        if (activeUserRef.current === userId) {
+          try {
+            const currentItems = await cartService.getCartItems();
+            setCartSnapshot(currentItems, userId);
+            setCartLoadError(false);
+          } catch (refreshError) {
+            setCartSnapshot(previous, userId);
+            setCartLoadError(true);
+            console.error('Unable to restore the cart after a failed update:', refreshError);
+          }
+        }
+        throw error;
+      }
+
+      if (activeUserRef.current === userId) {
+        try {
+          const currentItems = await cartService.getCartItems();
+          setCartSnapshot(currentItems, userId);
+          setCartLoadError(false);
+        } catch (error) {
+          setCartLoadError(true);
+          console.error('Unable to reload the cart after an update:', error);
+        }
+      }
+    });
+  }, [enqueueCartMutation, role, setCartSnapshot, userId]);
+
+  const addCartItem = useCallback((productId: string, quantity = 1) => {
+    if (
+      !productId ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_CART_QUANTITY
+    ) {
+      return Promise.reject(new Error('Cart quantity is outside the allowed range.'));
+    }
+
+    return runCartMutation((previous) => {
+      const existing = previous.find((item) => item.commodityId === productId);
+      if (existing && existing.quantity + quantity > MAX_CART_QUANTITY) {
+        throw new Error('Cart quantity is outside the allowed range.');
+      }
+      if (existing) {
+        return previous.map((item) =>
+          item.commodityId === productId
+            ? { ...item, quantity: item.quantity + quantity }
+            : item,
+        );
+      }
+
+      return [
+        ...previous,
+        {
+          id: `pending:${productId}`,
+          commodityId: productId,
+          commodityName: 'Loading item',
+          merchantId: '',
+          merchantName: '',
+          price: null,
+          quantity,
+          unit: '',
+          category: 'product',
+          image: null,
+          isAvailable: true,
+        },
+      ];
+    }, () => cartService.addToCart(productId, quantity));
+  }, [runCartMutation]);
+
+  const updateCartItemQuantity = useCallback((itemId: string, quantity: number) => {
+    if (
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_CART_QUANTITY
+    ) {
+      return Promise.reject(new Error('Cart quantity is outside the allowed range.'));
+    }
+    return runCartMutation(
+      (previous) => previous.map((item) =>
+        item.id === itemId ? { ...item, quantity } : item,
+      ),
+      () => cartService.updateQuantity(itemId, quantity),
+    );
+  }, [runCartMutation]);
+
+  const removeCartItem = useCallback((itemId: string) => runCartMutation(
+    (previous) => previous.filter((item) => item.id !== itemId),
+    () => cartService.removeFromCart(itemId),
+  ), [runCartMutation]);
+
+  const clearCartItems = useCallback(() => runCartMutation(
+    () => [],
+    () => cartService.clearCart(),
+  ), [runCartMutation]);
 
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     if (!supabase || !userId) return;
@@ -404,9 +599,22 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     settings,
     favourites,
     notifications,
+    cartItems:
+      role === 'consumer' && cartOwnerId === userId ? cartItems : [],
+    cartCount:
+      role === 'consumer' && cartOwnerId === userId
+        ? cartItems.reduce((count, item) => count + item.quantity, 0)
+        : 0,
+    cartLoading,
+    cartLoadError,
     unreadCount: computeUnreadCount(notifications),
     loading,
     refresh,
+    refreshCart,
+    addCartItem,
+    updateCartItemQuantity,
+    removeCartItem,
+    clearCartItems,
     updateSettings,
     resetSettings,
     addFavourite,
@@ -417,7 +625,13 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     clearNotifications,
   }), [
     addFavourite,
+    addCartItem,
+    cartItems,
+    cartLoadError,
+    cartLoading,
+    cartOwnerId,
     clearNotifications,
+    clearCartItems,
     deleteNotification,
     favourites,
     loading,
@@ -425,10 +639,15 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     markNotificationRead,
     notifications,
     refresh,
+    refreshCart,
     removeFavourite,
+    removeCartItem,
+    role,
     resetSettings,
     settings,
+    updateCartItemQuantity,
     updateSettings,
+    userId,
   ]);
 
   return (
