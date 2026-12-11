@@ -45,7 +45,6 @@ interface StoreLocation {
   rating?: number;
   isOpen?: boolean;
   category?: string;
-  phone?: string;
   description?: string;
 }
 
@@ -263,7 +262,6 @@ function ConsumerHomeContent() {
             rating: merchant.rating || 0,
             isOpen: merchant.is_open,
             category: merchant.business_type || undefined,
-            phone: merchant.phone || undefined,
             description: merchant.description || undefined,
           };
         });
@@ -1855,11 +1853,6 @@ const styles = StyleSheet.create({
   merchantCategory: {
     fontSize: 14,
     color: theme.colors.text,
-    fontFamily: theme.typography.regular,
-  },
-  merchantPhone: {
-    fontSize: 14,
-    color: theme.colors.primary,
     fontFamily: theme.typography.regular,
   },
   merchantDescription: {

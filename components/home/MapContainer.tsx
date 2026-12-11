@@ -38,7 +38,6 @@ interface StoreLocation {
   rating?: number;
   isOpen?: boolean;
   category?: string;
-  phone?: string;
   description?: string;
 }
 

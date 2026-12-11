@@ -28,6 +28,8 @@ interface QueryBuilder extends PromiseLike<QueryResult> {
   eq: jest.Mock;
   in: jest.Mock;
   gte: jest.Mock;
+  lte: jest.Mock;
+  limit: jest.Mock;
   update: jest.Mock;
   returns: jest.Mock;
   maybeSingle: jest.Mock;
@@ -41,6 +43,8 @@ function createQuery(result: QueryResult): QueryBuilder {
     eq: jest.fn(() => query),
     in: jest.fn(() => query),
     gte: jest.fn(() => query),
+    lte: jest.fn(() => query),
+    limit: jest.fn(() => query),
     update: jest.fn(() => query),
     returns: jest.fn(() => Promise.resolve(result)),
     maybeSingle: jest.fn(() => Promise.resolve(result)),
@@ -83,7 +87,6 @@ describe('homeDataService dashboard data', () => {
         name: 'Market',
         business_type: null,
         address: null,
-        phone: null,
         description: null,
         latitude: null,
         longitude: null,
@@ -120,6 +123,18 @@ describe('homeDataService dashboard data', () => {
     expect(mockSupabase.from).toHaveBeenCalledWith('drivers');
     expect(query.eq).toHaveBeenCalledWith('user_id', 'driver-user-id');
     expect(query.select).toHaveBeenCalledWith('id');
+  });
+
+  it('loads nearby merchants using only columns granted to authenticated users', async () => {
+    const query = createQuery({ data: [], error: null });
+    mockSupabase.from.mockReturnValue(query);
+
+    await expect(homeDataService.getNearbyMerchants(40, -73)).resolves.toEqual([]);
+
+    expect(mockSupabase.from).toHaveBeenCalledWith('merchants');
+    expect(query.select).toHaveBeenCalledWith(
+      'id, user_id, name, business_type, address, description, latitude, longitude, rating, is_open, status',
+    );
   });
 
   it('subscribes the driver dashboard to assigned-order and profile changes', () => {

@@ -6,7 +6,6 @@ export interface HomeMerchant {
   name: string;
   business_type: string | null;
   address: string | null;
-  phone: string | null;
   description: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -170,7 +169,7 @@ export const homeDataService = {
     const longitudeDelta = radiusKm / (111.32 * Math.max(Math.cos(latitude * Math.PI / 180), 0.01));
     const { data, error } = await getClient()
       .from('merchants')
-      .select('id, user_id, name, business_type, address, phone, description, latitude, longitude, rating, is_open, status')
+      .select('id, user_id, name, business_type, address, description, latitude, longitude, rating, is_open, status')
       .eq('status', 'active')
       .gte('latitude', latitude - latitudeDelta)
       .lte('latitude', latitude + latitudeDelta)
@@ -229,7 +228,7 @@ export const homeDataService = {
   async getMerchantHomeData(userId: string): Promise<MerchantHomeData> {
     const { data: merchant, error: merchantError } = await getClient()
       .from('merchants')
-      .select('id, user_id, name, business_type, address, phone, description, latitude, longitude, rating, is_open, status')
+      .select('id, user_id, name, business_type, address, description, latitude, longitude, rating, is_open, status')
       .eq('user_id', userId)
       .maybeSingle<HomeMerchant>();
     ensureNoError(merchantError);

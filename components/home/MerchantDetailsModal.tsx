@@ -11,7 +11,6 @@ interface StoreLocation {
   rating?: number;
   isOpen?: boolean;
   category?: string;
-  phone?: string;
   description?: string;
 }
 
@@ -106,14 +105,6 @@ const MerchantDetailsModal: React.FC<MerchantDetailsModalProps> = ({
                   <Text style={styles.sectionTitle}>Category</Text>
                 </View>
                 <Text style={styles.merchantCategory}>{merchant.category}</Text>
-              </View>
-            )}
-            {merchant.phone && (
-              <View style={styles.merchantDetailsSection}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Contact</Text>
-                </View>
-                <Text style={styles.merchantPhone}>{merchant.phone}</Text>
               </View>
             )}
             {merchant.description && (
@@ -239,10 +230,6 @@ const styles = StyleSheet.create({
   merchantCategory: {
     fontSize: 14,
     color: '#333',
-  },
-  merchantPhone: {
-    fontSize: 14,
-    color: '#4682B4',
   },
   merchantDescription: {
     fontSize: 14,
