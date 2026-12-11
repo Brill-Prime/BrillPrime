@@ -3,7 +3,7 @@
 
 import { apiClient, ApiResponse } from './api';
 import { authService } from './authService';
-import { supabase } from '../config/supabase';
+import { supabase } from '../lib/supabase';
 
 export interface KYCDocument {
   id: string;

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,8 +15,16 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAlert } from '../../components/AlertProvider';
 import AttachmentUploader, { Attachment } from '../../components/AttachmentUploader';
+import {
+  supportTicketService,
+  type SupportTicketCategory,
+} from '../../services/supportTicketService';
 
-const ISSUE_CATEGORIES = [
+const ISSUE_CATEGORIES: {
+  id: SupportTicketCategory;
+  title: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
   { id: 'wrong_item', title: 'Wrong Item Delivered', icon: 'swap-horizontal' },
   { id: 'missing_items', title: 'Missing Items', icon: 'remove-circle-outline' },
   { id: 'late_delivery', title: 'Late Delivery', icon: 'time-outline' },
@@ -30,12 +38,15 @@ const ISSUE_CATEGORIES = [
 export default function ReportIssue() {
   const router = useRouter();
   const { orderId } = useLocalSearchParams();
-  const { showError, showWarning } = useAlert();
+  const orderIdValue = typeof orderId === 'string' ? orderId : null;
+  const { showError, showWarning, showSuccess } = useAlert();
 
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [description, setDescription] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize }) => {
@@ -49,6 +60,7 @@ export default function ReportIssue() {
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     if (!selectedCategory) {
       showWarning('Category Required', 'Please select an issue category');
       return;
@@ -64,10 +76,37 @@ export default function ReportIssue() {
       return;
     }
 
-    showError(
-      'Issue Reporting Unavailable',
-      'This app does not currently have an issue-reporting service. Your report was not submitted.'
-    );
+    const category = ISSUE_CATEGORIES.find((item) => item.id === selectedCategory);
+    if (!category) {
+      showWarning('Category Required', 'Please select an issue category');
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await supportTicketService.createTicket({
+        orderId: orderIdValue,
+        category: category.id,
+        description: description.trim(),
+        attachments,
+      });
+      setAttachments([]);
+      showSuccess(
+        'Report Submitted',
+        'Your report was submitted. You can check its status in My Tickets.',
+        () => router.replace('/support/tickets'),
+      );
+    } catch (error) {
+      console.error('Unable to submit support ticket:', error);
+      showError(
+        'Report Not Submitted',
+        'We could not submit your report. Please check your connection and try again.',
+      );
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   const styles = getResponsiveStyles(screenData);
@@ -84,14 +123,15 @@ export default function ReportIssue() {
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Order Info */}
-        <View style={styles.orderInfo}>
-          <Ionicons name="receipt-outline" size={24} color="#2f75c2" />
-          <View style={styles.orderDetails}>
-            <Text style={styles.orderLabel}>Order ID</Text>
-            <Text style={styles.orderValue}>{orderId}</Text>
+        {orderIdValue && (
+          <View style={styles.orderInfo}>
+            <Ionicons name="receipt-outline" size={24} color="#2f75c2" />
+            <View style={styles.orderDetails}>
+              <Text style={styles.orderLabel}>Order ID</Text>
+              <Text style={styles.orderValue}>{orderIdValue}</Text>
+            </View>
           </View>
-        </View>
+        )}
 
         {/* Issue Categories */}
         <View style={styles.section}>
@@ -113,7 +153,7 @@ export default function ReportIssue() {
                   selectedCategory === category.id && styles.categoryIconContainerSelected,
                 ]}>
                   <Ionicons
-                    name={category.icon as any}
+                    name={category.icon}
                     size={28}
                     color={selectedCategory === category.id ? '#fff' : '#2f75c2'}
                   />
@@ -166,6 +206,7 @@ export default function ReportIssue() {
             onAttachmentsChange={setAttachments}
             maxAttachments={5}
             allowedTypes={['image', 'document']}
+            maxFileSize={5}
           />
         </View>
 
@@ -173,9 +214,9 @@ export default function ReportIssue() {
         <View style={styles.infoBox}>
           <Ionicons name="information-circle" size={24} color="#2f75c2" />
           <View style={styles.infoContent}>
-            <Text style={styles.infoTitle}>Issue reporting unavailable</Text>
+            <Text style={styles.infoTitle}>Support ticket</Text>
             <Text style={styles.infoText}>
-              This app does not currently have an issue-reporting service. Submitting this form will not send your report.
+              Submit your report to support. You can view its status in My Tickets.
             </Text>
           </View>
         </View>
@@ -186,11 +227,14 @@ export default function ReportIssue() {
       {/* Submit Button */}
       <View style={styles.footer}>
         <TouchableOpacity
-          style={styles.submitButton}
+          style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
           onPress={handleSubmit}
+          disabled={submitting}
         >
-          <Ionicons name="information-circle-outline" size={20} color="#fff" />
-          <Text style={styles.submitButtonText}>Reporting Unavailable</Text>
+          <Ionicons name="paper-plane-outline" size={20} color="#fff" />
+          <Text style={styles.submitButtonText}>
+            {submitting ? 'Submitting...' : 'Submit Report'}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>

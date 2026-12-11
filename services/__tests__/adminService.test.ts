@@ -7,7 +7,7 @@ jest.mock('../api', () => ({
 
 jest.mock('../authService', () => ({
   authService: {
-    getToken: jest.fn().mockResolvedValue('firebase-id-token'),
+    getToken: jest.fn().mockResolvedValue('supabase-access-token'),
   },
 }));
 
@@ -26,7 +26,7 @@ describe('adminService endpoint contracts', () => {
 
     expect(apiClient.get).toHaveBeenCalledWith(
       '/functions/v1/admin/system-metrics',
-      { Authorization: 'Bearer firebase-id-token' },
+      { Authorization: 'Bearer supabase-access-token' },
     );
   });
 
@@ -37,7 +37,7 @@ describe('adminService endpoint contracts', () => {
 
     expect(apiClient.get).toHaveBeenCalledWith(
       '/functions/v1/admin/users',
-      { Authorization: 'Bearer firebase-id-token' },
+      { Authorization: 'Bearer supabase-access-token' },
     );
   });
 
@@ -49,7 +49,7 @@ describe('adminService endpoint contracts', () => {
     expect(apiClient.post).toHaveBeenCalledWith(
       '/functions/v1/admin/users/action',
       { userId: 'user-1', action: 'suspend', reason: 'Policy violation' },
-      { Authorization: 'Bearer firebase-id-token' },
+      { Authorization: 'Bearer supabase-access-token' },
     );
   });
 });

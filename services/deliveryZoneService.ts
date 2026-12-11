@@ -1,5 +1,5 @@
 
-import { supabase } from '../config/supabase';
+import { supabase } from '../lib/supabase';
 import { ApiResponse } from './api';
 
 interface DeliveryZone {

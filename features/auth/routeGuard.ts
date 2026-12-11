@@ -101,6 +101,13 @@ export function getGuardRedirect(
     '/orders/report-issue',
   ].includes(currentPath);
   const isMerchantOrderRoute = currentPath === '/merchant/order-management';
+  const isCommunicationRoute =
+    currentPath === '/messages' ||
+    currentPath.startsWith('/messages/') ||
+    currentPath === '/chat' ||
+    currentPath.startsWith('/chat/');
+  const isSupportRoute =
+    currentPath === '/support' || currentPath.startsWith('/support/');
   const isDriverOrderRoute = [
     '/orders/driver-orders',
     '/orders/driver-order-preview',
@@ -125,7 +132,9 @@ export function getGuardRedirect(
       currentPath === '/favorites' ||
       currentPath.startsWith('/favorites/') ||
       currentPath === '/notifications' ||
-      currentPath.startsWith('/notifications/');
+      currentPath.startsWith('/notifications/') ||
+      isCommunicationRoute ||
+      isSupportRoute;
     const isSearchRoute =
       currentPath === '/search' ||
       currentPath.startsWith('/search/');
@@ -153,7 +162,14 @@ export function getGuardRedirect(
       if (state.role === 'driver' && currentPath === '/orders/driver-orders') {
         return null;
       }
-      if (isConsumerShoppingRoute || isConsumerOrderRoute || isMerchantOrderRoute || isDriverOrderRoute) {
+      if (
+        isConsumerShoppingRoute ||
+        isConsumerOrderRoute ||
+        isMerchantOrderRoute ||
+        isDriverOrderRoute ||
+        isCommunicationRoute ||
+        isSupportRoute
+      ) {
         return '/app-entry';
       }
       return currentPath.startsWith('/auth/') ||

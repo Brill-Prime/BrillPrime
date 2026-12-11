@@ -3,7 +3,22 @@ import { communicationService } from '../communicationService';
 
 jest.mock('../../lib/supabase', () => ({
   supabase: {
+    auth: {
+      getUser: jest.fn().mockResolvedValue({
+        data: { user: { id: 'user-1' } },
+        error: null,
+      }),
+    },
     from: jest.fn(),
+    rpc: jest.fn().mockResolvedValue({
+      data: [{
+        conversation_id: 'conversation-1',
+        user_id: 'user-1',
+        full_name: 'Taylor Example',
+        role: 'consumer',
+      }],
+      error: null,
+    }),
     storage: {
       from: jest.fn(),
     },

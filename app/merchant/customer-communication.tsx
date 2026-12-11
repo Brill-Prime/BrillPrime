@@ -274,7 +274,7 @@ export default function CustomerCommunication() {
         <View style={styles.customerActions}>
           <TouchableOpacity
             style={styles.actionButton}
-            onPress={() => router.push(`/chat/customer_${customer.id}`)}
+            onPress={() => router.push('/chat')}
           >
             <Ionicons name="chatbubble-outline" size={16} color="#4682B4" />
             <Text style={styles.actionText}>Chat</Text>

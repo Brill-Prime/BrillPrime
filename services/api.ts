@@ -38,7 +38,7 @@ class ApiClient {
     }
 
     console.log('🔷 Supabase URL:', this.baseURL);
-    console.log('✅ Architecture: Firebase Auth + Supabase Serverless Backend');
+    console.log('✅ Architecture: Supabase Auth + Supabase Backend');
   }
 
   setAuthToken(token: string) {
