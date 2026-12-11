@@ -195,6 +195,39 @@ describe('startup route guard', () => {
     },
   );
 
+  it.each([
+    '/support',
+    '/support/tickets',
+    '/support/tickets/new',
+    '/messages',
+    '/messages/new-chat',
+    '/chat',
+    '/chat/conversation-id',
+  ])('allows an authorized user to open support/chat route %s', (path) => {
+    expect(
+      getGuardRedirect(path, {
+        hasSession: true,
+        onboardingCompleted: true,
+        role: 'consumer',
+        verificationStatus: 'not_required',
+      }),
+    ).toBeNull();
+  });
+
+  it.each(['merchant', 'driver'] as const)(
+    'keeps pending %s accounts out of support/chat routes',
+    (role) => {
+      expect(
+        getGuardRedirect('/messages', {
+          hasSession: true,
+          onboardingCompleted: true,
+          role,
+          verificationStatus: 'pending',
+        }),
+      ).toBe('/app-entry');
+    },
+  );
+
   it('keeps pending merchant accounts out of consumer shopping routes', () => {
     expect(
       getGuardRedirect('/commodity/123', {

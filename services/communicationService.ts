@@ -1,10 +1,13 @@
-// Communication Service - Supabase Powered
-// Handles real-time chat using Supabase Realtime
-
+import type { Attachment } from '../components/AttachmentUploader';
 import { supabase as configuredSupabase } from '../lib/supabase';
 
-const supabase = configuredSupabase as NonNullable<typeof configuredSupabase>;
-import { RealtimeChannel } from '@supabase/supabase-js';
+const allowedAttachmentTypes: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+};
 
 export interface ChatMessage {
   id: string;
@@ -16,7 +19,6 @@ export interface ChatMessage {
   messageType: 'text' | 'image' | 'location' | 'system';
   timestamp: string;
   read: boolean;
-  // Optional attachments for messages (images/documents)
   attachments?: Array<{
     id: string;
     uri: string;
@@ -25,8 +27,6 @@ export interface ChatMessage {
   }>;
 }
 
-type ChatAttachment = NonNullable<ChatMessage['attachments']>[number];
-
 export interface Conversation {
   id: string;
   orderId: string;
@@ -34,7 +34,6 @@ export interface Conversation {
     userId: string;
     name: string;
     role: 'consumer' | 'merchant' | 'driver';
-    phone?: string;
     online: boolean;
   }>;
   lastMessage?: ChatMessage;
@@ -54,632 +53,486 @@ export interface CallSession {
   duration?: number;
 }
 
-interface ApiResponse<T = any> {
+interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   error?: string;
 }
 
-class CommunicationService {
-  private realtimeChannel: RealtimeChannel | null = null;
-  private messageCallbacks: Array<(message: ChatMessage) => void> = [];
-  private callCallbacks: Array<(call: CallSession) => void> = [];
-  private userCache: Map<string, { full_name: string; role: string }> = new Map();
+interface ChatParticipantRow {
+  conversation_id: string;
+  user_id: string;
+  full_name: string | null;
+  role: string | null;
+}
 
-  private async getUserId(): Promise<string | null> {
-    if (!supabase) return null;
-    const { data } = await supabase.auth.getSession();
-    return data.session?.user.id ?? null;
+interface ConversationRow {
+  id: string;
+  order_id: string;
+  consumer_id: string;
+  merchant_id: string;
+  driver_id: string | null;
+  last_message: string | null;
+  last_message_at: string | null;
+  last_message_sender_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MessageRow {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  message: string;
+  message_type: string;
+  read: boolean;
+  created_at: string;
+  attachments: unknown;
+}
+
+function getClient() {
+  if (!configuredSupabase) {
+    throw new Error('Messaging is unavailable while the app is not configured.');
   }
+  return configuredSupabase;
+}
 
-  // Initialize Supabase Realtime for messaging
-  async initializeConnection(): Promise<void> {
-    try {
-      const userId = await this.getUserId();
-      if (!userId) {
-        console.warn('User not authenticated, skipping realtime connection');
-        return;
-      }
+function isChatRole(value: string | null): value is ChatMessage['senderRole'] {
+  return value === 'consumer' || value === 'merchant' || value === 'driver';
+}
 
-      // Subscribe to messages table for real-time updates
-      this.realtimeChannel = supabase
-        .channel('messages')
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'messages',
-          },
-          (payload) => {
-            this.handleNewMessage(payload.new);
-          }
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            console.log('✅ Supabase Realtime connected for messaging');
-          }
-        });
+function mapMessageType(value: string): ChatMessage['messageType'] {
+  return value === 'image' || value === 'location' || value === 'system' ? value : 'text';
+}
 
-      console.log('📡 Supabase Realtime initialized');
-    } catch (error) {
-      console.error('Failed to initialize Supabase Realtime:', error);
-    }
-  }
+async function getCurrentUserId(): Promise<string> {
+  const { data, error } = await getClient().auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('Authentication is required.');
+  return data.user.id;
+}
 
-  private async handleNewMessage(messageData: any): Promise<void> {
-    try {
-      // OPTIMIZATION: Check cache first to avoid per-message database lookup
-      let sender = this.userCache.get(messageData.sender_id);
-      
-      if (!sender) {
-        // Cache miss - fetch and cache the sender
-        const { data: senderData } = await supabase
-          .from('users')
-          .select('id, full_name, role')
-          .eq('id', messageData.sender_id)
-          .single();
+async function getParticipants(conversationIds: string[]): Promise<ChatParticipantRow[]> {
+  if (conversationIds.length === 0) return [];
+  const { data, error } = await getClient().rpc('get_chat_participants', {
+    p_conversation_ids: conversationIds,
+  });
+  if (error) throw error;
+  return (data ?? []) as ChatParticipantRow[];
+}
 
-        if (senderData) {
-          sender = { full_name: senderData.full_name, role: senderData.role };
-          this.userCache.set(messageData.sender_id, sender);
+function mapConversation(
+  row: ConversationRow,
+  userId: string,
+  participants: ChatParticipantRow[],
+  unreadCount: number,
+): Conversation {
+  const rows = participants.filter((participant) => participant.conversation_id === row.id);
+  const participantList = rows.flatMap((participant) => {
+    if (!isChatRole(participant.role)) return [];
+    return [{
+      userId: participant.user_id,
+      name: participant.user_id === userId ? 'You' : participant.full_name || 'Unknown',
+      role: participant.role,
+      online: false,
+    }];
+  });
+  const lastSender = rows.find((participant) => participant.user_id === row.last_message_sender_id);
+  const lastSenderRoleValue = lastSender?.role ?? null;
+  const lastSenderRole: ChatMessage['senderRole'] = isChatRole(lastSenderRoleValue)
+    ? lastSenderRoleValue
+    : 'consumer';
+
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    participants: participantList,
+    lastMessage: row.last_message && row.last_message_at
+      ? {
+          id: '',
+          conversationId: row.id,
+          senderId: row.last_message_sender_id || '',
+          senderName: lastSender?.user_id === userId ? 'You' : lastSender?.full_name || 'Unknown',
+          senderRole: lastSenderRole,
+          message: row.last_message,
+          messageType: 'text',
+          timestamp: row.last_message_at,
+          read: false,
         }
-      }
+      : undefined,
+    unreadCount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
-      const chatMessage: ChatMessage = {
-        id: messageData.id,
-        conversationId: messageData.conversation_id,
-        senderId: messageData.sender_id,
-        senderName: sender?.full_name || 'Unknown',
-        senderRole: (sender?.role || 'consumer') as 'consumer' | 'merchant' | 'driver',
-        message: messageData.message,
-        messageType: messageData.message_type || 'text',
-        timestamp: messageData.created_at,
-        read: messageData.read || false,
-        attachments: await this.resolveAttachmentUrls(messageData.attachments, messageData.conversation_id),
-      };
-
-      this.messageCallbacks.forEach((callback) => callback(chatMessage));
-    } catch (error) {
-      console.error('Error handling new message:', error);
+async function resolveAttachmentUrls(
+  value: unknown,
+  conversationId: string,
+): Promise<ChatMessage['attachments']> {
+  if (value == null) return undefined;
+  let parsed: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      throw new Error('Message attachment metadata is invalid.');
     }
   }
-
-  // Subscribe to message updates
-  onMessage(callback: (message: ChatMessage) => void): () => void {
-    this.messageCallbacks.push(callback);
-    return () => {
-      const index = this.messageCallbacks.indexOf(callback);
-      if (index > -1) {
-        this.messageCallbacks.splice(index, 1);
-      }
-    };
+  if (!Array.isArray(parsed) || parsed.length > 3) {
+    throw new Error('Message attachment metadata is invalid.');
   }
 
-  // Subscribe to call updates (placeholder for future implementation)
-  onCall(callback: (call: CallSession) => void): () => void {
-    this.callCallbacks.push(callback);
-    return () => {
-      const index = this.callCallbacks.indexOf(callback);
-      if (index > -1) {
-        this.callCallbacks.splice(index, 1);
-      }
-    };
-  }
+  return Promise.all(parsed.map(async (attachment: unknown) => {
+    if (
+      !attachment ||
+      typeof attachment !== 'object' ||
+      Array.isArray(attachment) ||
+      !('id' in attachment) ||
+      !('uri' in attachment) ||
+      typeof attachment.id !== 'string' ||
+      typeof attachment.uri !== 'string'
+    ) {
+      throw new Error('Message attachment metadata is invalid.');
+    }
 
-  // Get conversations for user
+    const metadata = attachment as Record<string, unknown>;
+    const path = attachment.uri;
+    const prefix = `chat-attachments/${conversationId}/`;
+    if (!path.startsWith(prefix)) {
+      throw new Error('Attachment does not belong to this conversation');
+    }
+
+    const { data, error } = await getClient().storage
+      .from('attachments')
+      .createSignedUrl(path, 3600);
+    if (error) throw error;
+    if (!data.signedUrl) throw new Error('Unable to open the private attachment.');
+
+    return {
+      id: attachment.id,
+      uri: data.signedUrl,
+      ...(typeof metadata.name === 'string' ? { name: metadata.name } : {}),
+      ...(metadata.type === 'image' || metadata.type === 'document'
+        ? { type: metadata.type }
+        : {}),
+    };
+  }));
+}
+
+async function removeUploadedAttachments(paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const { error } = await getClient().storage.from('attachments').remove(paths);
+  if (error) console.error('Unable to remove unlinked chat attachments:', error);
+}
+
+class CommunicationService {
   async getConversations(): Promise<ApiResponse<Conversation[]>> {
     try {
-      const userId = await this.getUserId();
-      if (!userId) {
-        return { success: false, error: 'User not authenticated' };
-      }
-
-      // Fetch conversations where user is a participant
-      const { data: conversations, error } = await supabase
+      const client = getClient();
+      const userId = await getCurrentUserId();
+      const { data, error } = await client
         .from('conversations')
-        .select(`
-          id,
-          order_id,
-          consumer_id,
-          merchant_id,
-          driver_id,
-          last_message,
-          last_message_at,
-          created_at,
-          updated_at
-        `)
+        .select('id, order_id, consumer_id, merchant_id, driver_id, last_message, last_message_at, last_message_sender_id, created_at, updated_at')
         .order('last_message_at', { ascending: false });
+      if (error) throw error;
 
-      if (error) {
-        console.error('Error fetching conversations:', error);
-        return { success: false, error: error.message };
+      const conversations = (data ?? []) as ConversationRow[];
+      if (conversations.length === 0) return { success: true, data: [] };
+
+      const ids = conversations.map((conversation) => conversation.id);
+      const [participants, unreadResult] = await Promise.all([
+        getParticipants(ids),
+        client
+          .from('messages')
+          .select('conversation_id')
+          .in('conversation_id', ids)
+          .eq('read', false)
+          .neq('sender_id', userId),
+      ]);
+      if (unreadResult.error) throw unreadResult.error;
+
+      const unreadCounts = new Map<string, number>();
+      for (const message of unreadResult.data ?? []) {
+        unreadCounts.set(
+          message.conversation_id,
+          (unreadCounts.get(message.conversation_id) ?? 0) + 1,
+        );
       }
 
-      if (!conversations || conversations.length === 0) {
-        return { success: true, data: [] };
-      }
-
-      const allParticipantIds = new Set<string>();
-      conversations.forEach(conv => {
-        if (conv.consumer_id) allParticipantIds.add(conv.consumer_id);
-        if (conv.merchant_id) allParticipantIds.add(conv.merchant_id);
-        if (conv.driver_id) allParticipantIds.add(conv.driver_id);
-      });
-
-      const { data: allUsers } = await supabase
-        .from('users')
-        .select('id, full_name, role, phone_number')
-        .in('id', Array.from(allParticipantIds));
-
-      const usersMap = new Map(
-        (allUsers || []).map(u => [u.id, u])
-      );
-
-      // OPTIMIZATION: Batch-fetch unread counts for all conversations
-      const conversationIds = conversations.map(c => c.id);
-      const { data: unreadMessages } = await supabase
-        .from('messages')
-        .select('conversation_id')
-        .in('conversation_id', conversationIds)
-        .eq('read', false)
-        .neq('sender_id', userId);
-
-      const unreadCountsMap = new Map<string, number>();
-      (unreadMessages || []).forEach(msg => {
-        const count = unreadCountsMap.get(msg.conversation_id) || 0;
-        unreadCountsMap.set(msg.conversation_id, count + 1);
-      });
-
-      // Transform to Conversation format (no more N+1 queries!)
-      const formattedConversations = conversations.map((conv) => {
-        // Build participants from cached user data
-        const participantIds = [
-          conv.consumer_id,
-          conv.merchant_id,
-          conv.driver_id,
-        ].filter(Boolean);
-        const participants = participantIds.map(pId => {
-          const user = usersMap.get(pId);
-          return {
-            userId: pId,
-            name: pId === userId ? 'You' : user?.full_name || 'Unknown',
-            role: user?.role || 'consumer',
-            phone: user?.phone_number,
-            online: false,
-          };
-        });
-
-        return {
-          id: conv.id,
-          orderId: conv.order_id,
-          participants,
-          lastMessage: conv.last_message
-            ? {
-                id: '',
-                conversationId: conv.id,
-                senderId: '',
-                senderName: '',
-                senderRole: 'consumer' as const,
-                message: conv.last_message,
-                messageType: 'text' as const,
-                timestamp: conv.last_message_at || conv.updated_at,
-                read: false,
-              }
-            : undefined,
-          unreadCount: unreadCountsMap.get(conv.id) || 0,
-          createdAt: conv.created_at,
-          updatedAt: conv.updated_at,
-        };
-      });
-
-      return { success: true, data: formattedConversations };
+      return {
+        success: true,
+        data: conversations.map((conversation) =>
+          mapConversation(
+            conversation,
+            userId,
+            participants,
+            unreadCounts.get(conversation.id) ?? 0,
+          ),
+        ),
+      };
     } catch (error) {
-      console.error('Error getting conversations:', error);
+      console.error('Unable to load conversations:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to get conversations',
+        error: error instanceof Error ? error.message : 'Unable to load conversations.',
       };
     }
   }
 
-  // Get or create conversation for an order
+  async getConversation(conversationId: string): Promise<ApiResponse<Conversation>> {
+    const result = await this.getConversations();
+    if (!result.success) {
+      return { success: false, error: result.error || 'Unable to load conversation.' };
+    }
+    const conversation = result.data?.find((item) => item.id === conversationId);
+    return conversation
+      ? { success: true, data: conversation }
+      : { success: false, error: 'Conversation not found.' };
+  }
+
   async getOrCreateConversation(orderId: string): Promise<ApiResponse<Conversation>> {
     try {
-      const userId = await this.getUserId();
-      if (!userId) {
-        return { success: false, error: 'User not authenticated' };
+      const { data: conversationId, error } = await getClient().rpc(
+        'get_or_create_order_conversation',
+        { p_order_id: orderId },
+      );
+      if (error) throw error;
+      if (typeof conversationId !== 'string') {
+        throw new Error('Unable to open the order conversation.');
       }
 
-      // Check if conversation exists
-      const { data: existingConv } = await supabase
-        .from('conversations')
-        .select('*')
-        .eq('order_id', orderId)
-        .single();
-
-      if (existingConv) {
-        // Fetch full conversation details
-        const conversations = await this.getConversations();
-        const conversation = conversations.data?.find((c) => c.id === existingConv.id);
-        return { success: true, data: conversation };
-      }
-
-      // Fetch order to get participants
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .select('user_id, merchant:merchants(user_id)')
-        .eq('id', orderId)
-        .maybeSingle();
-
-      if (orderError || !order) {
-        return { success: false, error: orderError?.message || 'Order not found' };
-      }
-      const merchantUserId = order.merchant[0]?.user_id;
-      if (!merchantUserId) {
-        return { success: false, error: 'Order merchant profile not found' };
-      }
-
-      // Create new conversation
-      const { data: newConv, error } = await supabase
-        .from('conversations')
-        .insert({
-          order_id: orderId,
-          consumer_id: order.user_id,
-          merchant_id: merchantUserId,
-          driver_id: null, // Will be set when driver is assigned
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error('Error creating conversation:', error);
-        return { success: false, error: error.message };
-      }
-
-      // Fetch full conversation details
-      const conversations = await this.getConversations();
-      const conversation = conversations.data?.find((c) => c.id === newConv.id);
-      return { success: true, data: conversation };
+      return this.getConversation(conversationId);
     } catch (error) {
-      console.error('Error getting/creating conversation:', error);
+      console.error('Unable to open order conversation:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to get/create conversation',
+        error: error instanceof Error ? error.message : 'Unable to open the order conversation.',
       };
     }
   }
 
-  // Get messages for a conversation
   async getMessages(
     conversationId: string,
-    limit: number = 50,
-    offset: number = 0
+    limit = 50,
+    offset = 0,
   ): Promise<ApiResponse<ChatMessage[]>> {
     try {
-      const { data: messages, error } = await supabase
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        !Number.isInteger(offset) ||
+        offset < 0
+      ) {
+        throw new Error('Invalid message page.');
+      }
+
+      const client = getClient();
+      const userId = await getCurrentUserId();
+      const { data, error } = await client
         .from('messages')
-        .select(`
-          id,
-          conversation_id,
-          sender_id,
-          message,
-          message_type,
-          read,
-          created_at,
-          attachments,
-          users!messages_sender_id_fkey (
-            full_name,
-            role
-          )
-        `)
+        .select('id, conversation_id, sender_id, message, message_type, read, created_at, attachments')
         .eq('conversation_id', conversationId)
         .order('created_at', { ascending: true })
         .range(offset, offset + limit - 1);
+      if (error) throw error;
 
-      if (error) {
-        console.error('Error fetching messages:', error);
-        return { success: false, error: error.message };
-      }
-
-      const formattedMessages: ChatMessage[] = await Promise.all((messages || []).map(async (msg: any) => ({
-        id: msg.id,
-        conversationId: msg.conversation_id,
-        senderId: msg.sender_id,
-        senderName: msg.users?.full_name || 'Unknown',
-        senderRole: msg.users?.role || 'consumer',
-        message: msg.message,
-        messageType: msg.message_type || 'text',
-        timestamp: msg.created_at,
-        read: msg.read || false,
-        attachments: await this.resolveAttachmentUrls(msg.attachments, msg.conversation_id),
-      })));
+      const messages = (data ?? []) as MessageRow[];
+      const participants = await getParticipants([conversationId]);
+      const profiles = new Map(
+        participants
+          .filter((participant) => isChatRole(participant.role))
+          .map((participant) => [participant.user_id, participant]),
+      );
+      const formattedMessages = await Promise.all(messages.map(async (message) => {
+        const sender = profiles.get(message.sender_id);
+        const senderRoleValue = sender?.role ?? null;
+        const senderRole: ChatMessage['senderRole'] = isChatRole(senderRoleValue)
+          ? senderRoleValue
+          : 'consumer';
+        return {
+          id: message.id,
+          conversationId: message.conversation_id,
+          senderId: message.sender_id,
+          senderName: message.sender_id === userId ? 'You' : sender?.full_name || 'Unknown',
+          senderRole,
+          message: message.message,
+          messageType: mapMessageType(message.message_type),
+          timestamp: message.created_at,
+          read: message.read,
+          attachments: await resolveAttachmentUrls(message.attachments, message.conversation_id),
+        };
+      }));
 
       return { success: true, data: formattedMessages };
     } catch (error) {
-      console.error('Error getting messages:', error);
+      console.error('Unable to load messages:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to get messages',
+        error: error instanceof Error ? error.message : 'Unable to load messages.',
       };
     }
   }
 
-  // Send a message with optional attachments
   async sendMessage(
     conversationId: string,
     message: string,
     messageType: 'text' | 'image' | 'location' = 'text',
-    attachments?: Array<{ id: string; uri: string; name?: string; type?: 'image' | 'document' }>
+    attachments: Attachment[] = [],
   ): Promise<ApiResponse<ChatMessage>> {
+    const uploadedPaths: string[] = [];
     try {
-      const userId = await this.getUserId();
-      if (!userId) {
-        return { success: false, error: 'User not authenticated' };
+      const client = getClient();
+      const senderId = await getCurrentUserId();
+      const text = message.trim() || (attachments.length > 0 ? 'Attachment' : '');
+      if (!text || text.length > 500 || attachments.length > 3) {
+        throw new Error('Message text or attachment count is invalid.');
       }
-      const dbUser = {
-        id: userId,
-        full_name: 'User',
-        role: 'consumer' as 'consumer',
-      };
 
-      // Upload attachments to storage if present
-      let uploadedAttachments: Array<{ id: string; uri: string; name?: string; type?: 'image' | 'document' }> = [];
-      
-      if (attachments && attachments.length > 0) {
-        for (const attachment of attachments) {
-          const storedPrefix = `chat-attachments/${conversationId}/`;
-          if (attachment.uri.startsWith(storedPrefix)) {
-            uploadedAttachments.push(attachment);
-            continue;
-          }
+      const participants = await getParticipants([conversationId]);
+      const sender = participants.find((participant) => participant.user_id === senderId);
+      if (!sender || !isChatRole(sender.role)) {
+        throw new Error('You cannot message this conversation.');
+      }
+      const senderRole: ChatMessage['senderRole'] = sender.role;
 
-          const response = await fetch(attachment.uri);
-          if (!response.ok) throw new Error('Unable to read the selected attachment');
-          const fileData = await response.blob();
-          const supportedMimeTypes: Record<string, string> = {
-            'image/jpeg': 'jpg',
-            'image/jpg': 'jpg',
-            'image/png': 'png',
-            'image/webp': 'webp',
-            'application/pdf': 'pdf',
-          };
-          const fileExt = supportedMimeTypes[fileData.type];
-          if (!fileExt) throw new Error('Chat attachments must be JPEG, PNG, WebP, or PDF files');
-          if (!fileData.size || fileData.size > 5 * 1024 * 1024) {
-            throw new Error('Chat attachments must be smaller than 5 MB');
-          }
-
-          const filePath = `${storedPrefix}${Date.now()}_${attachment.id}.${fileExt}`;
-          const { error: uploadError } = await supabase.storage
-            .from('attachments')
-            .upload(filePath, fileData, { contentType: fileData.type });
-
-          if (uploadError) throw uploadError;
-          uploadedAttachments.push({ ...attachment, uri: filePath });
+      const storedAttachments: NonNullable<ChatMessage['attachments']> = [];
+      for (const [index, attachment] of attachments.entries()) {
+        const prefix = `chat-attachments/${conversationId}/`;
+        if (attachment.uri.startsWith(prefix)) {
+          storedAttachments.push({
+            id: attachment.id,
+            uri: attachment.uri,
+            name: attachment.name,
+            type: attachment.type,
+          });
+          continue;
         }
+
+        const response = await fetch(attachment.uri);
+        if (!response.ok) throw new Error('Unable to read the selected attachment.');
+        const file = await response.blob();
+        const mimeType = allowedAttachmentTypes[file.type]
+          ? file.type
+          : attachment.mimeType || file.type;
+        const extension = allowedAttachmentTypes[mimeType];
+        if (!extension) {
+          throw new Error('Attachments must be JPEG, PNG, WebP, or PDF files.');
+        }
+        if (!file.size || file.size > 5 * 1024 * 1024) {
+          throw new Error('Attachments must be smaller than 5 MB.');
+        }
+
+        const objectName = `${Date.now().toString(36)}-${index}-${Math.random()
+          .toString(36)
+          .slice(2, 10)}.${extension}`;
+        const path = `${prefix}${senderId}/${objectName}`;
+        const { error } = await client.storage
+          .from('attachments')
+          .upload(path, file, { contentType: mimeType, upsert: false });
+        if (error) throw error;
+        uploadedPaths.push(path);
+        storedAttachments.push({
+          id: attachment.id,
+          uri: path,
+          name: attachment.name,
+          type: attachment.type,
+        });
       }
 
-      // Insert message with attachments metadata
-      const { data: newMessage, error } = await supabase
+      const resolvedAttachments = await resolveAttachmentUrls(
+        storedAttachments,
+        conversationId,
+      );
+      const { data, error } = await client
         .from('messages')
         .insert({
           conversation_id: conversationId,
-          sender_id: dbUser.id,
-          message,
-          message_type: messageType,
-          read: false,
-          attachments: uploadedAttachments.length > 0 ? uploadedAttachments : null,
+          sender_id: senderId,
+          message: text,
+          message_type: messageType === 'image' && storedAttachments.length > 0
+            ? 'image'
+            : messageType,
+          attachments: storedAttachments.length > 0 ? storedAttachments : null,
         })
-        .select()
+        .select('id, conversation_id, sender_id, message, message_type, read, created_at, attachments')
         .single();
+      if (error) throw error;
 
-      if (error) {
-        console.error('Error sending message:', error);
-        return { success: false, error: error.message };
-      }
-
-      // Update conversation last_message
-      const displayMessage = uploadedAttachments.length > 0 
-        ? `📎 ${message || 'Sent an attachment'}` 
-        : message;
-        
-      await supabase
-        .from('conversations')
-        .update({
-          last_message: displayMessage,
-          last_message_at: new Date().toISOString(),
-        })
-        .eq('id', conversationId);
-
-      const chatMessage: ChatMessage = {
-        id: newMessage.id,
-        conversationId: newMessage.conversation_id,
-        senderId: dbUser.id,
-        senderName: dbUser.full_name || 'Unknown',
-        senderRole: dbUser.role,
-        message: newMessage.message,
-        messageType: newMessage.message_type || 'text',
-        timestamp: newMessage.created_at,
-        read: false,
-        attachments: await this.resolveAttachmentUrls(newMessage.attachments, conversationId),
+      const inserted = data as MessageRow;
+      return {
+        success: true,
+        data: {
+          id: inserted.id,
+          conversationId: inserted.conversation_id,
+          senderId,
+          senderName: senderId === sender.user_id ? 'You' : sender.full_name || 'Unknown',
+          senderRole,
+          message: inserted.message,
+          messageType: mapMessageType(inserted.message_type),
+          timestamp: inserted.created_at,
+          read: inserted.read,
+          attachments: resolvedAttachments,
+        },
       };
-
-      return { success: true, data: chatMessage };
     } catch (error) {
-      console.error('Error sending message:', error);
+      await removeUploadedAttachments(uploadedPaths);
+      console.error('Unable to send message:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to send message',
+        error: error instanceof Error ? error.message : 'Unable to send message.',
       };
     }
   }
 
-  private async resolveAttachmentUrls(value: unknown, conversationId: string): Promise<ChatAttachment[] | undefined> {
-    if (value == null) return undefined;
-
-    let parsed: unknown = value;
-    if (typeof value === 'string') {
-      try {
-        parsed = JSON.parse(value);
-      } catch {
-        throw new Error('Message attachment metadata is invalid');
-      }
-    }
-
-    if (!Array.isArray(parsed)) throw new Error('Message attachment metadata must be an array');
-
-    return Promise.all(parsed.map(async (attachment: unknown) => {
-      if (
-        !attachment ||
-        typeof attachment !== 'object' ||
-        Array.isArray(attachment) ||
-        !('id' in attachment) ||
-        !('uri' in attachment) ||
-        typeof attachment.id !== 'string' ||
-        typeof attachment.uri !== 'string'
-      ) {
-        throw new Error('Message attachment metadata is invalid');
-      }
-
-      const metadata = attachment as Record<string, unknown>;
-      const chatAttachment: ChatAttachment = {
-        id: attachment.id,
-        uri: attachment.uri,
-        ...(typeof metadata.name === 'string' ? { name: metadata.name } : {}),
-        ...(metadata.type === 'image' || metadata.type === 'document'
-          ? { type: metadata.type }
-          : {}),
-      };
-      const prefix = `chat-attachments/${conversationId}/`;
-      if (!chatAttachment.uri.startsWith('chat-attachments/')) return chatAttachment;
-      if (!chatAttachment.uri.startsWith(prefix)) {
-        throw new Error('Attachment does not belong to this conversation');
-      }
-
-      const { data, error } = await supabase.storage
-        .from('attachments')
-        .createSignedUrl(chatAttachment.uri, 3600);
-      if (error) throw error;
-      if (!data?.signedUrl) throw new Error('Unable to create a private attachment URL');
-
-      return { ...chatAttachment, uri: data.signedUrl };
-    }));
-  }
-
-  // Mark messages as read
   async markMessagesAsRead(conversationId: string): Promise<ApiResponse<{ message: string }>> {
     try {
-      const userId = await this.getUserId();
-      if (!userId) {
-        return { success: false, error: 'User not authenticated' };
-      }
-
-      // Mark all messages in conversation as read (except own messages)
-      const { error } = await supabase
+      const client = getClient();
+      const userId = await getCurrentUserId();
+      const { error } = await client
         .from('messages')
         .update({ read: true })
         .eq('conversation_id', conversationId)
-        .neq('sender_id', userId);
-
-      if (error) {
-        console.error('Error marking messages as read:', error);
-        return { success: false, error: error.message };
-      }
-
-      return { success: true, data: { message: 'Messages marked as read' } };
+        .neq('sender_id', userId)
+        .eq('read', false);
+      if (error) throw error;
+      return { success: true, data: { message: 'Messages marked as read.' } };
     } catch (error) {
-      console.error('Error marking messages as read:', error);
+      console.error('Unable to mark messages as read:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to mark messages as read',
+        error: error instanceof Error ? error.message : 'Unable to mark messages as read.',
       };
     }
   }
 
-  // Call functionality placeholders (to be implemented later)
-  async initiateCall(conversationId: string, participantId: string): Promise<ApiResponse<CallSession>> {
-    console.warn('Call functionality not yet implemented with Supabase');
-    return { success: false, error: 'Call functionality coming soon' };
+  async initiateCall(_conversationId: string, _participantId: string): Promise<ApiResponse<CallSession>> {
+    return { success: false, error: 'Call functionality is not implemented.' };
   }
 
-  async answerCall(callId: string): Promise<ApiResponse<CallSession>> {
-    console.warn('Call functionality not yet implemented with Supabase');
-    return { success: false, error: 'Call functionality coming soon' };
+  async answerCall(_callId: string): Promise<ApiResponse<CallSession>> {
+    return { success: false, error: 'Call functionality is not implemented.' };
   }
 
-  async endCall(callId: string): Promise<ApiResponse<{ message: string }>> {
-    console.warn('Call functionality not yet implemented with Supabase');
-    return { success: false, error: 'Call functionality coming soon' };
+  async endCall(_callId: string): Promise<ApiResponse<{ message: string }>> {
+    return { success: false, error: 'Call functionality is not implemented.' };
   }
 
-  async getCallHistory(): Promise<ApiResponse<any>> {
-    console.warn('Call functionality not yet implemented with Supabase');
-    return { success: false, error: 'Call functionality coming soon' };
+  async getCallHistory(): Promise<ApiResponse<CallSession[]>> {
+    return { success: false, error: 'Call functionality is not implemented.' };
   }
 
-  // Mark conversation as read (alias for markMessagesAsRead)
-  async markConversationAsRead(conversationId: string): Promise<ApiResponse<{ message: string }>> {
-    return this.markMessagesAsRead(conversationId);
+  async getMessageTemplates(): Promise<ApiResponse<never[]>> {
+    return { success: false, error: 'Message templates are not implemented.' };
   }
 
-  // Delete conversation
-  async deleteConversation(conversationId: string): Promise<ApiResponse<{ message: string }>> {
-    try {
-      const { error } = await supabase
-        .from('conversations')
-        .delete()
-        .eq('id', conversationId);
-
-      if (error) {
-        console.error('Error deleting conversation:', error);
-        return { success: false, error: error.message };
-      }
-
-      return { success: true, data: { message: 'Conversation deleted' } };
-    } catch (error) {
-      console.error('Error deleting conversation:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to delete conversation',
-      };
-    }
+  async saveMessageTemplate(_template: unknown): Promise<ApiResponse<never>> {
+    return { success: false, error: 'Message templates are not implemented.' };
   }
 
-  // Utility methods (placeholders for future features)
-  async blockUser(userId: string): Promise<ApiResponse<{ message: string }>> {
-    console.warn('Block user functionality not yet implemented');
-    return { success: false, error: 'Feature coming soon' };
-  }
-
-  async unblockUser(userId: string): Promise<ApiResponse<{ message: string }>> {
-    console.warn('Unblock user functionality not yet implemented');
-    return { success: false, error: 'Feature coming soon' };
-  }
-
-  async getMessageTemplates(): Promise<ApiResponse<any>> {
-    console.warn('Message templates not yet implemented');
-    return { success: false, error: 'Feature coming soon' };
-  }
-
-  async saveMessageTemplate(template: any): Promise<ApiResponse<any>> {
-    console.warn('Message templates not yet implemented');
-    return { success: false, error: 'Feature coming soon' };
-  }
-
-  async sendBroadcastMessage(message: any): Promise<ApiResponse<{ message: string }>> {
-    console.warn('Broadcast messaging not yet implemented');
-    return { success: false, error: 'Feature coming soon' };
-  }
-
-  // Disconnect Supabase Realtime
-  disconnect(): void {
-    if (this.realtimeChannel) {
-      supabase.removeChannel(this.realtimeChannel);
-      this.realtimeChannel = null;
-    }
-    this.messageCallbacks = [];
-    this.callCallbacks = [];
+  async sendBroadcastMessage(_message: unknown): Promise<ApiResponse<{ message: string }>> {
+    return { success: false, error: 'Broadcast messaging is not implemented.' };
   }
 }
 

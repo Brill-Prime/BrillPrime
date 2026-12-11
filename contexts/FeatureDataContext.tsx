@@ -73,6 +73,8 @@ interface FeatureDataContextValue {
   cartLoading: boolean;
   cartLoadError: boolean;
   ordersRevision: number;
+  chatRevision: number;
+  supportTicketsRevision: number;
   unreadCount: number;
   loading: boolean;
   refresh: () => Promise<void>;
@@ -177,6 +179,8 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
   const [cartLoading, setCartLoading] = useState(true);
   const [cartLoadError, setCartLoadError] = useState(false);
   const [ordersRevision, setOrdersRevision] = useState(0);
+  const [chatRevision, setChatRevision] = useState(0);
+  const [supportTicketsRevision, setSupportTicketsRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const activeUserRef = useRef<string | null>(null);
   const cartItemsRef = useRef<CartItem[]>([]);
@@ -196,6 +200,8 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     setNotifications([]);
     setCartSnapshot([], null);
     setCartLoadError(false);
+    setChatRevision(0);
+    setSupportTicketsRevision(0);
     setCartLoading(false);
     setLoading(false);
   }, [setCartSnapshot]);
@@ -353,6 +359,24 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => {
           void refreshNotifications(userId).catch((error) => console.error('Unable to refresh notifications:', error));
         })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_tickets', filter: `user_id=eq.${userId}` }, () => {
+          setSupportTicketsRevision((revision) => revision + 1);
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'support_tickets', filter: `user_id=eq.${userId}` }, () => {
+          setSupportTicketsRevision((revision) => revision + 1);
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
+          setChatRevision((revision) => revision + 1);
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, () => {
+          setChatRevision((revision) => revision + 1);
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversations' }, () => {
+          setChatRevision((revision) => revision + 1);
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => {
+          setChatRevision((revision) => revision + 1);
+        })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_items', filter: `user_id=eq.${userId}` }, () => {
           void refreshCart().catch(() => undefined);
         })
@@ -388,10 +412,14 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
         if (!active || activeUserRef.current !== userId) return;
         if (status === 'SUBSCRIBED') {
           setOrdersRevision((revision) => revision + 1);
+          setChatRevision((revision) => revision + 1);
+          setSupportTicketsRevision((revision) => revision + 1);
           void refresh();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           console.error('Feature realtime connection failed:', error || status);
           setOrdersRevision((revision) => revision + 1);
+          setChatRevision((revision) => revision + 1);
+          setSupportTicketsRevision((revision) => revision + 1);
           void refresh();
         }
       });
@@ -402,6 +430,8 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         setOrdersRevision((revision) => revision + 1);
+        setChatRevision((revision) => revision + 1);
+        setSupportTicketsRevision((revision) => revision + 1);
         void refresh();
       }
     });
@@ -665,6 +695,8 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     cartLoading,
     cartLoadError,
     ordersRevision,
+    chatRevision,
+    supportTicketsRevision,
     unreadCount: computeUnreadCount(notifications),
     loading,
     refresh,
@@ -686,6 +718,7 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     addCartItem,
     cartItems,
     cartLoadError,
+    chatRevision,
     cartLoading,
     cartOwnerId,
     clearNotifications,
@@ -704,6 +737,7 @@ export function FeatureDataProvider({ children }: { children: React.ReactNode })
     role,
     resetSettings,
     settings,
+    supportTicketsRevision,
     updateCartItemQuantity,
     updateSettings,
     userId,

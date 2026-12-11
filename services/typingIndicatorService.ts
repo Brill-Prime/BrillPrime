@@ -1,162 +1,166 @@
-
-import { supabase } from '../lib/supabase';
-import { RealtimeChannel } from '@supabase/supabase-js';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase as configuredSupabase } from '../lib/supabase';
 
 export interface TypingIndicator {
   conversationId: string;
-  userId: string;
-  userName: string;
   isTyping: boolean;
   timestamp: string;
 }
 
+function getClient() {
+  if (!configuredSupabase) {
+    throw new Error('Messaging is unavailable while the app is not configured.');
+  }
+  return configuredSupabase;
+}
+
 class TypingIndicatorService {
   private channel: RealtimeChannel | null = null;
+  private activeConversationId: string | null = null;
+  private activeUserId: string | null = null;
   private typingCallbacks = new Set<(indicator: TypingIndicator) => void>();
-  private typingTimeouts: Map<string, NodeJS.Timeout> = new Map();
-  private readonly TYPING_TIMEOUT = 3000; // 3 seconds
+  private typingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly typingTimeoutMs = 3000;
 
-  /**
-   * Initialize typing indicator channel
-   */
   async initialize(conversationId: string): Promise<void> {
-    try {
-      // Clean up existing channel
-      if (this.channel) {
-        await this.cleanup();
+    const client = getClient();
+    const { data: userData, error: userError } = await client.auth.getUser();
+    if (userError) throw userError;
+    if (!userData.user) throw new Error('Authentication is required.');
+
+    if (
+      this.channel &&
+      this.activeConversationId === conversationId &&
+      this.activeUserId === userData.user.id
+    ) {
+      return;
+    }
+
+    await this.cleanup();
+    const { data: conversation, error: conversationError } = await client
+      .from('conversations')
+      .select('id')
+      .eq('id', conversationId)
+      .maybeSingle();
+    if (conversationError) throw conversationError;
+    if (!conversation) throw new Error('You cannot access this conversation.');
+
+    const channel = client.channel(`typing:${conversationId}`, {
+      config: {
+        private: true,
+        broadcast: { self: false },
+      },
+    });
+    channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        'isTyping' in payload &&
+        typeof payload.isTyping === 'boolean'
+      ) {
+        const indicator: TypingIndicator = {
+          conversationId,
+          isTyping: payload.isTyping,
+          timestamp:
+            'timestamp' in payload && typeof payload.timestamp === 'string'
+              ? payload.timestamp
+              : new Date().toISOString(),
+        };
+        this.typingCallbacks.forEach((callback) => callback(indicator));
       }
+    });
 
-      // Create new channel for this conversation
-      this.channel = supabase.channel(`typing:${conversationId}`, {
-        config: {
-          broadcast: { self: true },
-          presence: { key: conversationId },
-        },
-      });
+    this.channel = channel;
+    this.activeConversationId = conversationId;
+    this.activeUserId = userData.user.id;
 
-      const channel = this.channel;
-      channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
-        for (const callback of this.typingCallbacks) {
-          callback(payload as TypingIndicator);
-        }
-      });
-
+    try {
       await new Promise<void>((resolve, reject) => {
         let settled = false;
-
         channel.subscribe((status, error) => {
           if (settled) return;
-
           if (status === 'SUBSCRIBED') {
             settled = true;
             resolve();
-            return;
-          }
-
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          } else if (
+            status === 'CHANNEL_ERROR' ||
+            status === 'TIMED_OUT' ||
+            status === 'CLOSED'
+          ) {
             settled = true;
             reject(new Error(
-              `Typing channel failed to join (${status})${error?.message ? `: ${error.message}` : ''}`
+              `Typing channel failed to join (${status})${error?.message ? `: ${error.message}` : ''}`,
             ));
           }
         });
       });
     } catch (error) {
-      console.error('Error initializing typing indicator:', error);
-      if (this.channel) {
-        await supabase.removeChannel(this.channel);
-        this.channel = null;
-      }
+      await this.cleanup();
       throw error;
     }
   }
 
-  /**
-   * Broadcast typing status
-   */
-  async sendTypingIndicator(
-    conversationId: string,
-    userId: string,
-    userName: string,
-    isTyping: boolean
-  ): Promise<void> {
-    try {
-      if (!this.channel) {
-        await this.initialize(conversationId);
-      }
+  async sendTypingIndicator(conversationId: string, isTyping: boolean): Promise<void> {
+    const client = getClient();
+    const { data: userData, error } = await client.auth.getUser();
+    if (error) throw error;
+    if (!userData.user) throw new Error('Authentication is required.');
 
-      const indicator: TypingIndicator = {
-        conversationId,
-        userId,
-        userName,
+    if (
+      !this.channel ||
+      this.activeConversationId !== conversationId ||
+      this.activeUserId !== userData.user.id
+    ) {
+      await this.initialize(conversationId);
+    }
+
+    const channel = this.channel;
+    if (!channel) throw new Error('Typing channel is not available.');
+    const sendStatus = await channel.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: {
         isTyping,
         timestamp: new Date().toISOString(),
-      };
+      },
+    });
+    if (sendStatus !== 'ok') throw new Error('Unable to send typing status.');
 
-      await this.channel?.send({
-        type: 'broadcast',
-        event: 'typing',
-        payload: indicator,
-      });
-
-      // Auto-stop typing after timeout
-      if (isTyping) {
-        this.resetTypingTimeout(conversationId, userId, userName);
-      }
-    } catch (error) {
-      console.error('Error sending typing indicator:', error);
-    }
+    if (isTyping) this.resetTypingTimeout(conversationId);
+    else this.clearTypingTimeout(conversationId);
   }
 
-  /**
-   * Listen for typing indicators
-   */
-  onTypingIndicator(
-    callback: (indicator: TypingIndicator) => void
-  ): () => void {
+  onTypingIndicator(callback: (indicator: TypingIndicator) => void): () => void {
     this.typingCallbacks.add(callback);
-
-    return () => {
-      this.typingCallbacks.delete(callback);
-    };
+    return () => this.typingCallbacks.delete(callback);
   }
 
-  /**
-   * Reset typing timeout for a user
-   */
-  private resetTypingTimeout(
-    conversationId: string,
-    userId: string,
-    userName: string
-  ): void {
-    const key = `${conversationId}-${userId}`;
-    
-    // Clear existing timeout
-    if (this.typingTimeouts.has(key)) {
-      clearTimeout(this.typingTimeouts.get(key)!);
-    }
-
-    // Set new timeout
+  private resetTypingTimeout(conversationId: string): void {
+    this.clearTypingTimeout(conversationId);
     const timeout = setTimeout(() => {
-      this.sendTypingIndicator(conversationId, userId, userName, false);
-      this.typingTimeouts.delete(key);
-    }, this.TYPING_TIMEOUT);
-
-    this.typingTimeouts.set(key, timeout);
+      void this.sendTypingIndicator(conversationId, false).catch((error) => {
+        console.error('Unable to clear typing status:', error);
+      });
+    }, this.typingTimeoutMs);
+    this.typingTimeouts.set(conversationId, timeout);
   }
 
-  /**
-   * Cleanup channel and timeouts
-   */
+  private clearTypingTimeout(conversationId: string): void {
+    const timeout = this.typingTimeouts.get(conversationId);
+    if (timeout) clearTimeout(timeout);
+    this.typingTimeouts.delete(conversationId);
+  }
+
   async cleanup(): Promise<void> {
-    // Clear all timeouts
-    this.typingTimeouts.forEach(timeout => clearTimeout(timeout));
+    this.typingTimeouts.forEach((timeout) => clearTimeout(timeout));
     this.typingTimeouts.clear();
 
-    // Unsubscribe from channel
     if (this.channel) {
-      await this.channel.unsubscribe();
+      const channel = this.channel;
       this.channel = null;
+      this.activeConversationId = null;
+      this.activeUserId = null;
+      await getClient().removeChannel(channel);
     }
   }
 }

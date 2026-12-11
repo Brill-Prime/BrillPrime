@@ -19,6 +19,7 @@ import LiveOrderTracker from '../../components/LiveOrderTracker';
 import { useAlert } from '../../components/AlertProvider';
 import ReceiptSharingModal from '../../components/ReceiptSharingModal';
 import { orderService } from '../../services/orderService';
+import { communicationService } from '../../services/communicationService';
 import { useFeatureData } from '../../contexts/FeatureDataContext';
 import { useAuthStatus } from '../../features/auth/authStatus';
 
@@ -234,12 +235,21 @@ export default function OrderDetails() {
     router.push(`/orders/change-address?orderId=${order?.id}`);
   };
 
+  const openOrderChat = async () => {
+    if (!order) return;
+    const response = await communicationService.getOrCreateConversation(order.id);
+    if (!response.success || !response.data) {
+      showError('Chat Unavailable', 'This order conversation could not be opened.');
+      return;
+    }
+    router.push(`/chat/${response.data.id}`);
+  };
+
   const handleContactDriver = (type: 'message' | 'call') => {
     setShowDriverCommunication(false);
 
     if (type === 'message') {
-      // Navigate to chat with driver
-      router.push(`/chat/driver-${order?.id}`);
+      void openOrderChat();
     } else {
       // Initiate call
       Alert.alert(
@@ -261,8 +271,7 @@ export default function OrderDetails() {
 
   const handleContactMerchant = () => {
     setShowMerchantCommunication(false);
-    // Navigate to chat with merchant
-    router.push(`/chat/merchant-${order?.merchantName?.replace(/\s+/g, '-').toLowerCase()}`);
+    void openOrderChat();
   };;
 
 
