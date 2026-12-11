@@ -73,6 +73,16 @@ describe('auth service boundary', () => {
     });
   });
 
+  it('supports clearing the local session when global sign-out is unavailable', async () => {
+    const client = getMockClient();
+
+    await authService.signOut('local');
+
+    expect(jest.mocked(client.auth.signOut)).toHaveBeenCalledWith({
+      scope: 'local',
+    });
+  });
+
   it('sends password reset emails to the app recovery redirect', async () => {
     const client = getMockClient();
     const redirectTo = 'brillprime://auth/reset-password?flow=password-reset';
