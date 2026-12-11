@@ -99,6 +99,14 @@ export const authService = {
     return getClient().auth.verifyOtp(input);
   },
 
+  verifySignupOtp(email: string, token: string) {
+    return getClient().auth.verifyOtp({
+      email,
+      token,
+      type: 'signup',
+    });
+  },
+
   setSession(input: { access_token: string; refresh_token: string }) {
     return getClient().auth.setSession(input);
   },

@@ -5,6 +5,7 @@ import {
   validatePasswordResetForm,
   validateSignInForm,
   validateSignUpForm,
+  validateSignupOtp,
 } from '../features/auth/authValidation';
 import {
   normalizeSupabaseAnonKey,
@@ -260,6 +261,14 @@ describe('auth form validation', () => {
     expect(validateSignInForm('taylor@example.com', 'x'.repeat(129))).toBe(
       'Password must be 128 characters or fewer',
     );
+  });
+
+  it('accepts only six numeric signup verification digits', () => {
+    expect(validateSignupOtp('123456')).toBeNull();
+    expect(validateSignupOtp('')).toBe('Please enter the 6-digit verification code');
+    expect(validateSignupOtp('12345')).toBe('Please enter the 6-digit verification code');
+    expect(validateSignupOtp('12345x')).toBe('Please enter the 6-digit verification code');
+    expect(validateSignupOtp('1234567')).toBe('Please enter the 6-digit verification code');
   });
 });
 

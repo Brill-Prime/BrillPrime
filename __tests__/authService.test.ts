@@ -10,6 +10,7 @@ jest.mock('../lib/supabase', () => ({
       signOut: jest.fn(),
       resetPasswordForEmail: jest.fn(),
       updateUser: jest.fn(),
+      verifyOtp: jest.fn(),
     },
     functions: {
       invoke: jest.fn(),
@@ -91,6 +92,18 @@ describe('auth service boundary', () => {
 
     expect(jest.mocked(client.auth.updateUser)).toHaveBeenCalledWith({
       password: 'new-password',
+    });
+  });
+
+  it('verifies a signup email OTP with the normalized email and signup type', async () => {
+    const client = getMockClient();
+
+    await authService.verifySignupOtp('person@example.com', '123456');
+
+    expect(jest.mocked(client.auth.verifyOtp)).toHaveBeenCalledWith({
+      email: 'person@example.com',
+      token: '123456',
+      type: 'signup',
     });
   });
 });

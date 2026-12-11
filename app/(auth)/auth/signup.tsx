@@ -384,10 +384,16 @@ export default function SignUp() {
         visible={showOtpModal}
         type="success"
         title="Check your email"
-        message={`Supabase sent a verification link to ${formData.email}. Open the link to verify your account.`}
+        message={`A 6-digit verification code was sent to ${normalizeEmail(formData.email)}. Enter it on the next screen to verify your account.`}
         onClose={() => {
           setShowOtpModal(false);
-          router.push("/auth/verify-email");
+          router.push({
+            pathname: "/auth/verify-email",
+            params: {
+              email: normalizeEmail(formData.email),
+              role: selectedRole,
+            },
+          });
         }}
         confirmText="Continue"
       />
