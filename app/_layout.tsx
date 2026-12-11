@@ -195,6 +195,7 @@ function AppNavigator({
         <Stack.Screen name="(onboarding)" />
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(app)" />
+        <Stack.Screen name="profile" />
         <Stack.Screen name="home/consumer" />
         <Stack.Screen name="home/merchant" />
         <Stack.Screen name="home/driver" />
