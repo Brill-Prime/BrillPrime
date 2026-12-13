@@ -156,7 +156,7 @@ export default function CartScreen() {
       return;
     }
 
-    Alert.alert('Checkout unavailable', 'Checkout is not connected yet. Your cart is saved.');
+    router.push('/checkout/order-preview');
   };
 
   const clearCart = async () => {

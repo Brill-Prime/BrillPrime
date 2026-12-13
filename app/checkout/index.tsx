@@ -10,7 +10,7 @@ import {
   Dimensions,
   ScaledSize,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ErrorBoundary from '../../components/ErrorBoundary';
@@ -27,12 +27,17 @@ interface Address {
 
 export default function CheckoutScreen() {
   const router = useRouter();
+  const { deliveryNotes: deliveryNotesParam } = useLocalSearchParams<{
+    deliveryNotes?: string | string[];
+  }>();
   const { session } = useAuthStatus();
   const userId = session?.user.id ?? null;
   const { cartItems, cartLoading, cartLoadError, refreshCart } = useFeatureData();
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'bank' | 'cash'>('cash');
-  const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState(
+    () => typeof deliveryNotesParam === 'string' ? deliveryNotesParam : '',
+  );
   const [loading, setLoading] = useState(false);
   const [screenDimensions, setScreenDimensions] = useState(Dimensions.get('window'));
   const submittingRef = useRef(false);

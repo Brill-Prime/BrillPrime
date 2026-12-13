@@ -69,12 +69,12 @@ export default function OrderPreview() {
       0,
     );
     const deliveryFee = 500;
-    const tax = subtotal * 0.075; // 7.5% VAT
-    const total = subtotal + deliveryFee + tax;
-    return { subtotal, deliveryFee, tax, total };
+    const serviceFee = 200;
+    const total = subtotal + deliveryFee + serviceFee;
+    return { subtotal, deliveryFee, serviceFee, total };
   };
 
-  const { subtotal, deliveryFee, tax, total } = calculateTotals();
+  const { subtotal, deliveryFee, serviceFee, total } = calculateTotals();
   const hasUnavailableItems = cartItems.some(
     (item) => !item.isAvailable || item.price === null,
   );
@@ -158,12 +158,12 @@ export default function OrderPreview() {
             <Text style={styles.priceValue}>₦{deliveryFee.toLocaleString()}</Text>
           </View>
           <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>Tax (7.5%)</Text>
-            <Text style={styles.priceValue}>₦{tax.toFixed(2)}</Text>
+            <Text style={styles.priceLabel}>Service Fee</Text>
+            <Text style={styles.priceValue}>₦{serviceFee.toLocaleString()}</Text>
           </View>
           <View style={[styles.priceRow, styles.totalRow]}>
             <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.totalValue}>₦{total.toFixed(2)}</Text>
+            <Text style={styles.totalValue}>₦{total.toLocaleString('en-NG')}</Text>
           </View>
         </View>
       </ScrollView>
@@ -172,7 +172,12 @@ export default function OrderPreview() {
       <View style={styles.bottomAction}>
         <TouchableOpacity
           style={styles.proceedButton}
-          onPress={() => router.push('/checkout')}
+          onPress={() =>
+            router.push({
+              pathname: '/checkout',
+              params: { deliveryNotes: deliveryInstructions },
+            })
+          }
           disabled={!canProceed}
         >
           <Text style={styles.proceedButtonText}>Proceed to Payment</Text>

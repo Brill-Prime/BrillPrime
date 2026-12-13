@@ -68,9 +68,23 @@ describe('order preview cart integration', () => {
       expect(screen.getByText('Rice')).toBeTruthy();
     });
     expect(screen.getByText('₦120 × 2')).toBeTruthy();
+    expect(screen.getByText('Service Fee')).toBeTruthy();
+    expect(screen.getByText('₦200')).toBeTruthy();
+    expect(screen.getByText('₦940')).toBeTruthy();
+    expect(screen.queryByText('Tax (7.5%)')).toBeNull();
 
+    const instructionsInput = screen.getByPlaceholderText(
+      'e.g., Ring doorbell twice, leave at gate...',
+    );
+    fireEvent.changeText(instructionsInput, 'Leave at reception');
+    await waitFor(() => {
+      expect(instructionsInput.props.value).toBe('Leave at reception');
+    });
     fireEvent.press(screen.getByText('Proceed to Payment'));
-    expect(router.push).toHaveBeenCalledWith('/checkout');
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/checkout',
+      params: { deliveryNotes: 'Leave at reception' },
+    });
   });
 
   it('shows unavailable cart items and prevents proceeding with them', async () => {
