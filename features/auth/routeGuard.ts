@@ -123,7 +123,21 @@ export function getGuardRedirect(
     }
   }
 
+  const isKycRoute =
+    currentPath === '/kyc' ||
+    currentPath === '/kyc/personal-info' ||
+    currentPath.startsWith('/kyc/documents');
+
+  if (state.hasSession && state.role === 'consumer') {
+    if (isKycRoute) {
+      return '/app-entry';
+    }
+  }
+
   if (state.hasSession && isAuthorizedRole(state.role, state.verificationStatus)) {
+    if (isKycRoute) {
+      return '/app-entry';
+    }
     const isRoleExperienceRoute =
       /^\/(home|dashboard)\/(consumer|merchant|driver)$/.test(currentPath);
     const isFeatureRoute =
@@ -159,6 +173,9 @@ export function getGuardRedirect(
     (state.role === 'merchant' || state.role === 'driver')
   ) {
     if (isPendingBusinessRole(state.role, state.verificationStatus)) {
+      if (isKycRoute) {
+        return null;
+      }
       if (state.role === 'driver' && currentPath === '/orders/driver-orders') {
         return null;
       }

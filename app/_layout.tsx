@@ -208,6 +208,7 @@ function AppNavigator({
         <Stack.Screen name="dashboard/consumer" />
         <Stack.Screen name="dashboard/merchant" />
         <Stack.Screen name="dashboard/driver" />
+        <Stack.Screen name="kyc" />
       </Stack>
     </>
   );
