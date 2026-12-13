@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,15 +13,7 @@ import {
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { merchantService } from '../../../services/merchantService';
-
-interface Review {
-  id: string;
-  userName: string;
-  rating: number;
-  comment: string;
-  date: string;
-}
+import { reviewService, type Review } from '../../../services/reviewService';
 
 interface NewReview {
   rating: number;
@@ -34,34 +26,41 @@ export default function MerchantReviewsScreen() {
   const merchantId = Array.isArray(merchantIdParam) ? merchantIdParam[0] : merchantIdParam ?? '';
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [averageRating, setAverageRating] = useState(0);
+  const [reviewCount, setReviewCount] = useState(0);
+  const [myReview, setMyReview] = useState<{ rating: number; comment: string } | null>(null);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [newReview, setNewReview] = useState<NewReview>({ rating: 0, comment: '' });
   const [isLoading, setIsLoading] = useState(false);
 
-  const loadReviews = async () => {
+  const loadReviews = useCallback(async () => {
+    if (!merchantId) return;
+
     try {
-      setLoading(true);
-      const response = await merchantService.getMerchantReviews(merchantId as string);
-      if (response.success && response.data) {
-        setReviews(response.data.reviews || []);
-        setAverageRating(response.data.averageRating || 0);
-      } else {
-        setReviews([]);
-        setAverageRating(0);
-      }
+      const target = { type: 'merchant' as const, id: merchantId };
+      const [reviewRows, summary, ownReview] = await Promise.all([
+        reviewService.getReviews(target),
+        reviewService.getSummary(target),
+        reviewService.getMyReview(target),
+      ]);
+      setReviews(reviewRows);
+      setAverageRating(summary.averageRating);
+      setReviewCount(summary.reviewCount);
+      setMyReview(ownReview);
+      setLoadError(null);
     } catch (error) {
       console.error('Error loading reviews:', error);
-      setReviews([]);
-      setAverageRating(0);
+      setLoadError(error instanceof Error ? error.message : 'Reviews could not be loaded.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [merchantId]);
 
   useEffect(() => {
-    loadReviews();
-  }, [merchantId]);
+    if (!merchantId) return;
+    void loadReviews();
+  }, [loadReviews, merchantId]);
 
   const renderStars = (rating: number) => {
     return (
@@ -94,23 +93,16 @@ export default function MerchantReviewsScreen() {
 
     try {
       setIsLoading(true);
-      const result = await merchantService.submitMerchantReview(merchantId, {
+      await reviewService.submitReview({ type: 'merchant', id: merchantId }, {
         rating: newReview.rating,
         comment: newReview.comment.trim(),
       });
-
-      if (result.success) {
-        Alert.alert('Success', 'Review submitted successfully!');
-        setShowReviewModal(false);
-        setNewReview({ rating: 0, comment: '' });
-        // Refresh reviews
-        loadReviews();
-      } else {
-        Alert.alert('Error', result.error || 'Failed to submit review');
-      }
+      Alert.alert('Success', 'Review saved successfully.');
+      setShowReviewModal(false);
+      await loadReviews();
     } catch (error) {
       console.error('Error submitting review:', error);
-      Alert.alert('Error', 'Failed to submit review. Please try again.');
+      Alert.alert('Error', error instanceof Error ? error.message : 'Failed to save review.');
     } finally {
       setIsLoading(false);
     }
@@ -124,14 +116,39 @@ export default function MerchantReviewsScreen() {
           <Ionicons name="chevron-back" size={24} color="#0c1a2a" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Reviews</Text>
-        <TouchableOpacity onPress={() => setShowReviewModal(true)} style={styles.addButton}>
-          <Ionicons name="add-circle" size={28} color="#4682B4" />
+        <TouchableOpacity
+          onPress={() => {
+            setNewReview(myReview ?? { rating: 0, comment: '' });
+            setShowReviewModal(true);
+          }}
+          style={styles.addButton}
+          accessibilityLabel={myReview ? 'Edit your review' : 'Add a review'}
+        >
+          <Ionicons name={myReview ? 'create' : 'add-circle'} size={28} color="#4682B4" />
         </TouchableOpacity>
       </View>
 
-      {loading ? (
+      {!merchantId ? (
+        <View style={styles.loadingContainer}>
+          <Text style={styles.emptyText}>Merchant ID is unavailable.</Text>
+        </View>
+      ) : loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#4682B4" />
+        </View>
+      ) : loadError ? (
+        <View style={styles.loadingContainer}>
+          <Text style={styles.emptyText}>{loadError}</Text>
+          <TouchableOpacity
+            onPress={() => {
+              setLoadError(null);
+              setLoading(true);
+              void loadReviews();
+            }}
+            style={styles.submitButton}
+          >
+            <Text style={styles.submitButtonText}>Retry</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
@@ -139,11 +156,11 @@ export default function MerchantReviewsScreen() {
             <Text style={styles.averageRating}>{averageRating.toFixed(1)}</Text>
             {renderStars(Math.round(averageRating))}
             <Text style={styles.reviewCount}>
-              Based on {reviews.length} review{reviews.length !== 1 ? 's' : ''}
+              Based on {reviewCount} review{reviewCount !== 1 ? 's' : ''}
             </Text>
           </View>
 
-          {reviews.length === 0 && !loading ? (
+          {reviews.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="chatbubbles-outline" size={64} color="#ccc" />
               <Text style={styles.emptyText}>No reviews yet</Text>
@@ -156,8 +173,8 @@ export default function MerchantReviewsScreen() {
                     <Ionicons name="person" size={20} color="#666" />
                   </View>
                   <View style={styles.reviewInfo}>
-                    <Text style={styles.userName}>{review.userName}</Text>
-                    <Text style={styles.reviewDate}>{review.date}</Text>
+                    <Text style={styles.userName}>{review.reviewerFirstName}</Text>
+                    <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
                   </View>
                   {renderStars(review.rating)}
                 </View>
@@ -179,7 +196,7 @@ export default function MerchantReviewsScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Add a Review</Text>
+            <Text style={styles.modalTitle}>{myReview ? 'Edit Your Review' : 'Add a Review'}</Text>
             <View style={styles.modalStarsContainer}>
               {[1, 2, 3, 4, 5].map((star) => (
                 <TouchableOpacity key={star} onPress={() => handleStarPress(star)}>
@@ -195,6 +212,7 @@ export default function MerchantReviewsScreen() {
               style={styles.modalTextInput}
               placeholder="Enter your review..."
               multiline
+              maxLength={1000}
               value={newReview.comment}
               onChangeText={(text) => setNewReview((prev) => ({ ...prev, comment: text }))}
             />
@@ -202,7 +220,7 @@ export default function MerchantReviewsScreen() {
               <ActivityIndicator size="large" color="#4682B4" />
             ) : (
               <TouchableOpacity style={styles.submitButton} onPress={handleSubmitReview}>
-                <Text style={styles.submitButtonText}>Submit Review</Text>
+                <Text style={styles.submitButtonText}>{myReview ? 'Save Review' : 'Submit Review'}</Text>
               </TouchableOpacity>
             )}
             <TouchableOpacity

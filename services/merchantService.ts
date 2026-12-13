@@ -23,6 +23,8 @@ export interface Commodity {
         category?: string;
         image?: string;
         merchantId: string;
+        rating?: number;
+        review_count?: number;
 }
 
 // Fetch all merchants
@@ -102,7 +104,7 @@ export const getCommodities = async (): Promise<{ success: boolean; data?: Commo
         if (!supabase) return { success: false, data: [] };
         const { data, error } = await supabase
                 .from('products')
-                .select('id, name, description, price, unit, category, image_url, is_available, merchant_id')
+                .select('id, name, description, price, unit, category, image_url, is_available, merchant_id, rating, review_count')
                 .eq('is_available', true)
                 .order('created_at', { ascending: false });
         if (error) return { success: false, data: [] };
@@ -117,6 +119,8 @@ export const getCommodities = async (): Promise<{ success: boolean; data?: Commo
                         category: item.category ?? undefined,
                         image: item.image_url ?? undefined,
                         merchantId: item.merchant_id,
+                        rating: Number(item.rating) || 0,
+                        review_count: item.review_count,
                 })),
         };
 };
@@ -126,7 +130,7 @@ export const getMerchantCommodities = async (merchantId: string): Promise<{ succ
         if (!supabase) return { success: false, data: [] };
         const { data, error } = await supabase
                 .from('products')
-                .select('id, name, description, price, unit, category, image_url, is_available, merchant_id')
+                .select('id, name, description, price, unit, category, image_url, is_available, merchant_id, rating, review_count')
                 .eq('merchant_id', merchantId)
                 .eq('is_available', true)
                 .order('created_at', { ascending: false });
@@ -142,6 +146,8 @@ export const getMerchantCommodities = async (merchantId: string): Promise<{ succ
                         category: item.category ?? undefined,
                         image: item.image_url ?? undefined,
                         merchantId: item.merchant_id,
+                        rating: Number(item.rating) || 0,
+                        review_count: item.review_count,
                 })),
         };
 };
@@ -247,60 +253,6 @@ export const getStoreSettings = async (merchantId: string): Promise<{ success: b
         }
 };
 
-// Get merchant reviews (using ratings endpoint from backend)
-export const getMerchantReviews = async (merchantId: string): Promise<{ success: boolean; data?: any }> => {
-        try {
-                const response = await apiClient.get<any>(`/functions/v1/catalog/ratings/user/${encodeURIComponent(merchantId)}`);
-
-                if (response.success && response.data) {
-                        // Transform the ratings data to reviews format
-                        return {
-                                success: true,
-                                data: {
-                                        averageRating: calculateAverageRating(response.data),
-                                        reviews: response.data.map((rating: any) => ({
-                                                id: rating.id,
-                                                userName: rating.user?.fullName || 'Anonymous',
-                                                rating: rating.rating,
-                                                comment: rating.comment,
-                                                date: rating.createdAt
-                                        }))
-                                }
-                        };
-                }
-                return { success: false, data: { averageRating: 0, reviews: [] } };
-        } catch (error) {
-                console.error('API Error:', error);
-                return { success: false, data: { averageRating: 0, reviews: [] } };
-        }
-};
-
-// Helper function to calculate average rating
-const calculateAverageRating = (ratings: any[]): number => {
-        if (!ratings || ratings.length === 0) return 0;
-        const sum = ratings.reduce((acc, rating) => acc + rating.rating, 0);
-        return Math.round((sum / ratings.length) * 10) / 10;
-};
-
-// Submit merchant review
-export const submitMerchantReview = async (merchantId: string, review: { rating: number; comment: string }): Promise<{ success: boolean; error?: string; data?: any }> => {
-        try {
-                const response = await apiClient.post<any>('/functions/v1/catalog/ratings', {
-                        merchantId,
-                        rating: review.rating,
-                        comment: review.comment
-                });
-
-                if (response.success && response.data) {
-                        return { success: true, data: response.data };
-                }
-                return { success: false, error: 'Failed to submit review' };
-        } catch (error) {
-                console.error('API Error:', error);
-                return { success: false, error: 'Failed to submit review' };
-        }
-};
-
 // Get merchant customers
 export const getCustomers = async (merchantId: string): Promise<{ success: boolean; data?: any[] }> => {
         try {
@@ -348,7 +300,5 @@ export const merchantService = {
         getMerchantOrders,
         updateStoreSettings,
         getStoreSettings,
-        getMerchantReviews,
-        submitMerchantReview,
         getCustomers
 };

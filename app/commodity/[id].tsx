@@ -1,7 +1,7 @@
 // Import merchantService
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { merchantService } = require('../../services/merchantService');
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -14,11 +14,13 @@ import {
   Alert,
   Modal,
   TextInput,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Svg, Path } from 'react-native-svg';
 import { useFeatureData } from '../../contexts/FeatureDataContext';
+import { reviewService, type Review, type ReviewSummary } from '../../services/reviewService';
 
 const { width } = Dimensions.get('window');
 
@@ -34,6 +36,14 @@ export default function CommodityDetailScreen() {
   const [screenDimensions, setScreenDimensions] = useState(Dimensions.get('window'));
   const [quantity, setQuantity] = useState(1);
   const [showQuantityModal, setShowQuantityModal] = useState(false);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
+  const [myReview, setMyReview] = useState<{ rating: number; comment: string } | null>(null);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewDraft, setReviewDraft] = useState({ rating: 0, comment: '' });
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   const loadCommodityDetails = async () => {
     if (!id) return;
@@ -63,13 +73,12 @@ export default function CommodityDetailScreen() {
             { label: 'Unit', value: commodityData.unit || 'piece' },
             { label: 'Stock', value: `${commodityData.stock_quantity || 0} available` },
           ],
-          reviews: [],
           merchants: commodityData.merchant ? [{
             id: commodityData.merchant.id,
             name: commodityData.merchant.name,
             address: commodityData.merchant.address || 'Location not specified',
             distance: '2.5 km',
-            rating: 4.5,
+            rating: Number(commodityData.merchant.rating) || 0,
             deliveryTime: '30-45 min',
             price: `₦${commodityData.price.toLocaleString()}`,
             originalPrice: `₦${commodityData.price.toLocaleString()}`,
@@ -95,15 +104,43 @@ export default function CommodityDetailScreen() {
     }
   };
 
+  const loadReviews = useCallback(async () => {
+    if (!id) {
+      setReviewError('Product ID is unavailable.');
+      setReviewsLoading(false);
+      return;
+    }
+
+    try {
+      setReviewsLoading(true);
+      setReviewError(null);
+      const target = { type: 'product' as const, id };
+      const [reviewRows, summary, ownReview] = await Promise.all([
+        reviewService.getReviews(target),
+        reviewService.getSummary(target),
+        reviewService.getMyReview(target),
+      ]);
+      setReviews(reviewRows);
+      setReviewSummary(summary);
+      setMyReview(ownReview);
+    } catch (error) {
+      console.error('Error loading product reviews:', error);
+      setReviewError(error instanceof Error ? error.message : 'Product reviews could not be loaded.');
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, [id]);
+
   useEffect(() => {
     loadCommodityDetails();
+    void loadReviews();
 
     const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize; screen: ScaledSize }) => {
       setScreenDimensions(window);
     });
 
     return () => subscription?.remove();
-  }, [id]);
+  }, [id, loadReviews]);
 
   const addToCart = async () => {
     if (!selectedMerchant || !commodity) {
@@ -131,6 +168,25 @@ export default function CommodityDetailScreen() {
 
   const handleAddToCart = () => {
     setShowQuantityModal(true);
+  };
+
+  const handleSubmitReview = async () => {
+    if (!id) return;
+    try {
+      setIsSubmittingReview(true);
+      await reviewService.submitReview(
+        { type: 'product', id },
+        { rating: reviewDraft.rating, comment: reviewDraft.comment },
+      );
+      setShowReviewModal(false);
+      Alert.alert('Success', 'Review saved successfully.');
+      await loadReviews();
+    } catch (error) {
+      console.error('Error submitting product review:', error);
+      Alert.alert('Error', error instanceof Error ? error.message : 'Failed to save review.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
   };
 
   const handleOrderNow = () => {
@@ -347,26 +403,56 @@ export default function CommodityDetailScreen() {
 
         {/* Reviews */}
         <View style={styles.reviewsSection}>
-          <Text style={styles.sectionTitle}>Customer Reviews</Text>
-          {commodity.reviews.map((review: any, index: number) => (
-            <View key={index} style={styles.reviewCard}>
-              <View style={styles.reviewHeader}>
-                <Text style={styles.reviewerName}>{review.name}</Text>
-                <Text style={styles.reviewDate}>{review.date}</Text>
-              </View>
-              <View style={styles.reviewRating}>
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Ionicons 
-                    key={i} 
-                    name="star" 
-                    size={14} 
-                    color={i < review.rating ? "#FFD700" : "#e0e0e0"} 
-                  />
-                ))}
-              </View>
-              <Text style={styles.reviewComment}>{review.comment}</Text>
+          <View style={styles.reviewsHeader}>
+            <View>
+              <Text style={styles.sectionTitle}>Customer Reviews</Text>
+              <Text style={styles.reviewSummaryText}>
+                {(reviewSummary?.averageRating ?? 0).toFixed(1)} / 5 · {reviewSummary?.reviewCount ?? 0} reviews
+              </Text>
             </View>
-          ))}
+            <TouchableOpacity
+              style={styles.reviewActionButton}
+              onPress={() => {
+                setReviewDraft(myReview ?? { rating: 0, comment: '' });
+                setShowReviewModal(true);
+              }}
+            >
+              <Text style={styles.reviewActionText}>{myReview ? 'Edit review' : 'Write a review'}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {reviewError ? (
+            <View>
+              <Text style={styles.reviewErrorText}>{reviewError}</Text>
+              <TouchableOpacity onPress={() => void loadReviews()}>
+                <Text style={styles.reviewActionText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : reviewsLoading ? (
+            <ActivityIndicator size="small" color="#4682B4" />
+          ) : reviews.length === 0 ? (
+            <Text style={styles.noReviewsText}>No reviews yet.</Text>
+          ) : (
+            reviews.map((review) => (
+              <View key={review.id} style={styles.reviewCard}>
+                <View style={styles.reviewHeader}>
+                  <Text style={styles.reviewerName}>{review.reviewerFirstName}</Text>
+                  <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
+                </View>
+                <View style={styles.reviewRating}>
+                  {Array.from({ length: 5 }).map((_, index) => (
+                    <Ionicons
+                      key={index}
+                      name={index < review.rating ? 'star' : 'star-outline'}
+                      size={14}
+                      color="#FFD700"
+                    />
+                  ))}
+                </View>
+                <Text style={styles.reviewComment}>{review.comment}</Text>
+              </View>
+            ))
+          )}
         </View>
 
         <View style={styles.bottomSpacing} />
@@ -403,6 +489,55 @@ export default function CommodityDetailScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      <Modal
+        animationType="slide"
+        transparent
+        visible={showReviewModal}
+        onRequestClose={() => setShowReviewModal(false)}
+      >
+        <View style={styles.reviewModalOverlay}>
+          <View style={styles.reviewModalContent}>
+            <Text style={styles.reviewModalTitle}>{myReview ? 'Edit Your Review' : 'Write a Review'}</Text>
+            <View style={styles.reviewModalStars}>
+              {Array.from({ length: 5 }).map((_, index) => {
+                const rating = index + 1;
+                return (
+                  <TouchableOpacity
+                    key={rating}
+                    onPress={() => setReviewDraft((draft) => ({ ...draft, rating }))}
+                    accessibilityLabel={`Rate ${rating} out of 5`}
+                  >
+                    <Ionicons
+                      name={rating <= reviewDraft.rating ? 'star' : 'star-outline'}
+                      size={30}
+                      color="#FFD700"
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TextInput
+              style={styles.reviewTextInput}
+              placeholder="Share your experience..."
+              multiline
+              maxLength={1000}
+              value={reviewDraft.comment}
+              onChangeText={(comment) => setReviewDraft((draft) => ({ ...draft, comment }))}
+            />
+            {isSubmittingReview ? (
+              <ActivityIndicator size="large" color="#4682B4" />
+            ) : (
+              <TouchableOpacity style={styles.reviewSubmitButton} onPress={() => void handleSubmitReview()}>
+                <Text style={styles.reviewSubmitText}>{myReview ? 'Save Review' : 'Submit Review'}</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={() => setShowReviewModal(false)} style={styles.reviewCloseButton}>
+              <Text style={styles.reviewActionText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -690,6 +825,37 @@ const styles = StyleSheet.create({
     padding: 20,
     marginTop: 10,
   },
+  reviewsHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  reviewSummaryText: {
+    color: '#666',
+    fontSize: 13,
+    marginBottom: 14,
+  },
+  reviewActionButton: {
+    backgroundColor: '#f0f7ff',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  reviewActionText: {
+    color: '#4682B4',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  reviewErrorText: {
+    color: '#b00020',
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  noReviewsText: {
+    color: '#999',
+    fontSize: 14,
+    paddingVertical: 10,
+  },
   reviewCard: {
     backgroundColor: '#f8f9fa',
     padding: 15,
@@ -719,6 +885,58 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#666',
     lineHeight: 18,
+  },
+  reviewModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  reviewModalContent: {
+    width: '100%',
+    backgroundColor: 'white',
+    borderRadius: 14,
+    padding: 22,
+    alignItems: 'center',
+  },
+  reviewModalTitle: {
+    color: '#333',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 18,
+  },
+  reviewModalStars: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 18,
+  },
+  reviewTextInput: {
+    width: '100%',
+    height: 110,
+    borderColor: '#ddd',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    color: '#333',
+    textAlignVertical: 'top',
+    marginBottom: 16,
+  },
+  reviewSubmitButton: {
+    width: '100%',
+    backgroundColor: '#4682B4',
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  reviewSubmitText: {
+    color: 'white',
+    fontSize: 15,
+    fontWeight: 'bold',
+  },
+  reviewCloseButton: {
+    marginTop: 14,
+    padding: 8,
   },
   bottomSpacing: {
     height: 100,

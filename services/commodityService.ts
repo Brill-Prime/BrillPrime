@@ -20,6 +20,8 @@ export interface Commodity {
   price: number;
   stock_quantity: number;
   image_url?: string;
+  rating?: number;
+  review_count?: number;
   is_available: boolean;
   created_at?: string;
   updated_at?: string;
@@ -28,6 +30,8 @@ export interface Commodity {
     name: string;
     user_id: string;
     address?: string;
+    rating?: number;
+    review_count?: number;
   };
 }
 
@@ -280,7 +284,9 @@ class CommodityService {
             id,
             name,
             user_id,
-            address
+            address,
+            rating,
+            review_count
           )
         `)
         .eq('id', commodityId)

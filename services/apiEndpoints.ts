@@ -128,12 +128,6 @@ export const API_ENDPOINTS = {
     SEND: '/api/messages',
   },
 
-  // Ratings
-  RATINGS: {
-    CREATE: '/functions/v1/catalog/ratings',
-    BY_USER: (userId: string) => `/functions/v1/catalog/ratings/user/${encodeURIComponent(userId)}`,
-  },
-
   // KYC
   KYC: {
     PROFILE: '/functions/v1/kyc/profile',

@@ -84,12 +84,10 @@ describe('merchant catalog endpoint mapping', () => {
     );
   });
 
-  it('routes merchant operations, settings, and reviews to the catalog function', async () => {
+  it('routes merchant operations and settings to the catalog function', async () => {
     await merchantService.getAnalytics('merchant-id');
     await merchantService.getMerchantOrders('merchant-id', { status: 'pending', limit: 10 });
     await merchantService.getStoreSettings('merchant-id');
-    await merchantService.getMerchantReviews('merchant-id');
-    await merchantService.submitMerchantReview('merchant-id', { rating: 5, comment: 'Great' });
     await merchantService.getCustomers('merchant-id');
 
     expect(apiClient.get).toHaveBeenCalledWith('/functions/v1/catalog/merchants/merchant-id/analytics');
@@ -97,12 +95,6 @@ describe('merchant catalog endpoint mapping', () => {
       '/functions/v1/catalog/merchants/merchant-id/orders?status=pending&limit=10',
     );
     expect(apiClient.get).toHaveBeenCalledWith('/functions/v1/catalog/merchants/merchant-id/settings');
-    expect(apiClient.get).toHaveBeenCalledWith('/functions/v1/catalog/ratings/user/merchant-id');
     expect(apiClient.get).toHaveBeenCalledWith('/functions/v1/catalog/merchants/merchant-id/customers');
-    expect(apiClient.post).toHaveBeenCalledWith('/functions/v1/catalog/ratings', {
-      merchantId: 'merchant-id',
-      rating: 5,
-      comment: 'Great',
-    });
   });
 });
