@@ -8,7 +8,7 @@ The Expo Router screens remain at their existing paths and retain their current 
 | --- | --- |
 | Role selection, sign-in, signup, email verification, password reset | `app/(auth)/auth/` |
 | Supabase Auth, profile reads, and `complete-signup` invocation | `features/auth/authService.ts` |
-| Session persistence, auth deep links, profile/role state, sign-out | `features/auth/authStatus.tsx` |
+| Session persistence, auth deep links, profile/role state, inactivity timeout, sign-out | `features/auth/authStatus.tsx`, `features/auth/sessionTimeout.ts` |
 | Role definitions and startup route guard | `features/auth/routeGuard.ts` |
 | Form validation, safe error mapping, role recovery | `features/auth/authValidation.ts`, `authErrors.ts`, `authRole.ts` |
 | App startup/provider integration | `app/_layout.tsx`, `app/index.tsx` |
@@ -21,18 +21,21 @@ The Expo Router screens remain at their existing paths and retain their current 
 - Auth profile operations read `public.profiles` (`id`, `role`, `verification_status`). The schema, trigger, RLS, and role/status constraints are defined in `supabase/migrations/20261207000000_auth_profiles.sql`; server-side signup metadata validation and trigger execution permissions are in `supabase/migrations/20261207001000_auth_profile_metadata_validation.sql` and `supabase/migrations/20261207002000_auth_trigger_execution.sql`.
 - Role assignment for `consumer`, `merchant`, and `driver` invokes the `complete-signup` Edge Function at `supabase/functions/complete-signup/index.ts`. The function validates the signed-in user and sets an initial role; it does not approve merchant or driver verification.
 - `AuthStatusProvider` is mounted by the root layout. The root layout and `app/index.tsx` consume auth state and the role guard. `lib/launchStatus.ts` and `lib/onboardingStorage.ts` remain the onboarding dependencies used for initial navigation.
+- The app enforces a 30-minute inactivity timeout. Touch activity updates the per-user last-activity timestamp; the provider checks it on a timer and when the app returns to the foreground or restores a session. An expired session attempts Supabase global sign-out, then clears this device's session locally if global sign-out cannot complete. This is client-side behavior, not a server-enforced Supabase inactivity policy.
 - Screens continue to depend on shared presentation components: `AlertProvider`/`AlertModal`, `EmailIcon`, `LockIcon`, `BackArrowIcon`, `SafeIonicons`, and the bundled social provider images. Global theme/font availability is provided by the app root; the auth screens retain their existing styles.
 - OAuth callbacks use the app scheme declared in `app.json` (`brillprime`). The matching redirect pattern must be allow-listed in Supabase Auth URL Configuration, and each provider must be enabled with valid provider credentials and the Supabase callback URL configured at that provider. These dashboard settings are not stored in this repository.
 - Auth errors shown to users are mapped to safe messages, and development logs include only the mapped category rather than raw Supabase errors.
-- Sign-out requests local-scope revocation and clears auth-related cached role/signup data. If the device is offline, Supabase removes the local session before the remote revocation request; the remote refresh token may remain valid until it can be revoked or expires.
+- User-initiated sign-out requests global-scope revocation and clears auth-related cached role/signup data. If remote revocation fails after the local session has been cleared, the app logs the failure and continues signed out locally. The inactivity-timeout fallback explicitly removes only the local session, so sessions on other devices may remain active.
 
 ## Known limitations
 
 - The client requires 12-character passwords with uppercase, lowercase, number, and symbol characters. Live Supabase password policy configuration must match this client policy before release.
-- Signup verification currently uses an email link; there is no OTP-entry UI or client-side resend cooldown. Email templates and OTP expiry are configured in the Supabase dashboard, not this repository.
+- Signup verification supports entering the email OTP in `app/(auth)/auth/verify-email.tsx`; resend is available, but there is no client-side resend cooldown. Email templates, OTP expiry, and delivery are configured in the Supabase dashboard, not this repository.
 - Password recovery now includes a set-new-password screen and calls `auth.updateUser({ password })`. The redirect allowlist, email delivery, and end-to-end recovery session still require live dashboard/device verification.
-- The startup route guard checks session and database role presence, but merchant/driver verification gating and role-specific route destinations are not implemented in the current app route tree. `app/(app)/app-entry.tsx` is still a placeholder.
+- The route guard enforces role and merchant/driver verification status, and `app/(app)/app-entry.tsx` routes authenticated users to their role home. There is no tracked staff/KYC review flow that approves merchant or driver verification; that decision must currently be handled outside this app.
 - Native Supabase sessions use Expo SecureStore in UTF-8-safe chunks below the platform item-size limit. Web uses AsyncStorage because SecureStore has no web implementation. Existing native AsyncStorage sessions are migrated only after the secure write succeeds.
+
+For the broader implementation and gap inventory, see the [project feature status](../../docs/feature-status.md). That inventory is based on tracked code and does not verify deployed Supabase resources or provider configuration.
 
 ## Separation changes
 
