@@ -204,17 +204,29 @@ class KYCService {
         .eq('user_id', userId);
       if (documentError) throw new Error('Unable to load verification documents');
 
-      const mappedDocuments: KYCDocument[] = (documents ?? []).map((document) => ({
-        id: document.id,
-        type: document.document_type,
-        documentNumber: document.document_number ?? undefined,
-        frontImage: document.front_storage_path,
-        backImage: document.back_storage_path ?? undefined,
-        status: submission.status === 'rejected' ? 'rejected' : submission.status === 'approved' ? 'approved' : 'pending',
-        uploadDate: document.created_at,
-        expiryDate: document.expiry_date ?? undefined,
-        rejectionReason: submission.rejection_reason ?? undefined,
-      }));
+      const mappedDocuments: KYCDocument[] = await Promise.all(
+        (documents ?? []).map(async (document) => {
+          const frontUrl = await supabase!.storage
+            .from('kyc-documents')
+            .createSignedUrl(document.front_storage_path, 300);
+          const backUrl = document.back_storage_path
+            ? await supabase!.storage
+                .from('kyc-documents')
+                .createSignedUrl(document.back_storage_path, 300)
+            : null;
+          return {
+            id: document.id,
+            type: document.document_type,
+            documentNumber: document.document_number ?? undefined,
+            frontImage: frontUrl.data?.signedUrl ?? '',
+            backImage: backUrl?.data?.signedUrl ?? undefined,
+            status: submission.status === 'rejected' ? 'rejected' : submission.status === 'approved' ? 'approved' : 'pending',
+            uploadDate: document.created_at,
+            expiryDate: document.expiry_date ?? undefined,
+            rejectionReason: submission.rejection_reason ?? undefined,
+          };
+        }),
+      );
 
       const overallStatus =
         submission.status === 'approved' || profile.verification_status === 'approved'
