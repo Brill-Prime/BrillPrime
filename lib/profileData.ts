@@ -1,3 +1,5 @@
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+
 import { supabase } from './supabase';
 import { joinFullName, mapProfileRow } from './profileMapping';
 import type { ProfileFields, ProfileRow } from './profileMapping';
@@ -133,17 +135,27 @@ export async function updateCurrentMerchantProfile(values: {
 
 export async function uploadCurrentAvatar(uri: string): Promise<string> {
   const user = await getCurrentUser();
-  const response = await fetch(uri);
+  const image = await ImageManipulator.manipulate(uri, {
+    maxWidth: 1024,
+    maxHeight: 1024,
+  }).renderAsync();
+  const compressedImage = await image.saveAsync({
+    compress: 0.7,
+    format: SaveFormat.JPEG,
+  });
+  const response = await fetch(compressedImage.uri);
   const blob = await response.blob();
-  if (!blob.type.startsWith('image/') || blob.size > 5 * 1024 * 1024) {
+  if (blob.size === 0) {
+    throw new Error('Unable to read the selected profile image.');
+  }
+  if (blob.size > 5 * 1024 * 1024) {
     throw new Error('Choose an image smaller than 5 MB.');
   }
-  const extension = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
-  const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+  const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
   const { error } = await getClient()
     .storage
     .from('profile-avatars')
-    .upload(path, blob, { contentType: blob.type, upsert: false });
+    .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
   if (error) throw error;
   return path;
 }
