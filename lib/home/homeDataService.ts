@@ -110,6 +110,8 @@ function subscribeToChanges(
   onChange: () => void,
 ): () => void {
   const client = getClient();
+  let shouldRefreshAfterReconnect = false;
+  let reconnectWarningLogged = false;
   const channel = client
     .channel(`${channelName}:${Date.now()}:${++realtimeSubscriptionSequence}`)
     .on(
@@ -123,8 +125,24 @@ function subscribeToChanges(
       onChange,
     )
     .subscribe((status, error) => {
+      if (status === 'SUBSCRIBED') {
+        if (shouldRefreshAfterReconnect) {
+          shouldRefreshAfterReconnect = false;
+          reconnectWarningLogged = false;
+          onChange();
+        }
+        return;
+      }
+
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        console.error(`Home Realtime subscription failed for ${table}:`, error || status);
+        shouldRefreshAfterReconnect = true;
+        if (!reconnectWarningLogged) {
+          reconnectWarningLogged = true;
+          console.warn(
+            `Home Realtime connection interrupted for ${table}; waiting for automatic reconnect:`,
+            error || status,
+          );
+        }
       }
     });
 
