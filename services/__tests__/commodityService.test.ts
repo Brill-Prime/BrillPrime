@@ -1,13 +1,17 @@
+import { supabase } from '../../lib/supabase';
+import { commodityService, isValidCommodityId } from '../commodityService';
+
 jest.mock('../../lib/supabase', () => ({
-  supabase: { from: jest.fn() },
+  supabase: {
+    from: jest.fn(),
+    auth: { getSession: jest.fn() },
+    storage: { from: jest.fn() },
+  },
 }));
 
 jest.mock('../authService', () => ({
   authService: {},
 }));
-
-import { supabase } from '../../lib/supabase';
-import { commodityService, isValidCommodityId } from '../commodityService';
 
 describe('commodity UUID validation', () => {
   beforeEach(() => {
@@ -25,5 +29,94 @@ describe('commodity UUID validation', () => {
 
   it('accepts a UUID-shaped commodity ID', () => {
     expect(isValidCommodityId('123e4567-e89b-12d3-a456-426614174000')).toBe(true);
+  });
+});
+
+describe('commodity creation', () => {
+  const merchantQuery = {
+    select: jest.fn(),
+    eq: jest.fn(),
+    single: jest.fn(),
+  };
+  const productQuery = {
+    insert: jest.fn(),
+    select: jest.fn(),
+    single: jest.fn(),
+  };
+  const storageBucket = {
+    upload: jest.fn(),
+    getPublicUrl: jest.fn(),
+    remove: jest.fn(),
+  };
+  const formData = {
+    name: 'Rice',
+    description: 'Long grain rice',
+    category: 'groceries',
+    unit: 'kg',
+    price: '10',
+    availableQuantity: '5',
+    minOrderQuantity: '1',
+    images: ['file:///rice.jpg'],
+    specifications: {},
+    tags: [],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    merchantQuery.select.mockReturnValue(merchantQuery);
+    merchantQuery.eq.mockReturnValue(merchantQuery);
+    merchantQuery.single.mockResolvedValue({ data: { id: 'merchant-id' }, error: null });
+    productQuery.insert.mockReturnValue(productQuery);
+    productQuery.select.mockReturnValue(productQuery);
+    productQuery.single.mockResolvedValue({ data: null, error: { message: 'Insert denied' } });
+    (supabase?.from as jest.Mock).mockImplementation((table: string) => (
+      table === 'merchants' ? merchantQuery : productQuery
+    ));
+    (supabase?.auth.getSession as jest.Mock).mockResolvedValue({
+      data: { session: { user: { id: 'user-id' } } },
+      error: null,
+    });
+    storageBucket.upload.mockResolvedValue({ data: { path: 'user-id/commodities/rice.jpg' }, error: null });
+    storageBucket.getPublicUrl.mockImplementation((path: string) => ({
+      data: {
+        publicUrl: `https://example.test/storage/v1/object/public/product-images/${path}`,
+      },
+    }));
+    storageBucket.remove.mockResolvedValue({ data: [], error: null });
+    (supabase?.storage.from as jest.Mock).mockReturnValue(storageBucket);
+    jest.spyOn(global, 'fetch').mockResolvedValue(new Response(new Blob(['image'], { type: 'image/jpeg' })));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('does not create a product when a selected image cannot be uploaded', async () => {
+    storageBucket.upload.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Bucket not found' },
+    });
+
+    await expect(commodityService.createCommodity(formData)).resolves.toEqual({
+      success: false,
+      error: 'Bucket not found',
+    });
+    expect(supabase?.from).not.toHaveBeenCalledWith('products');
+  });
+
+  it('removes an uploaded image when product insertion fails', async () => {
+    await expect(commodityService.createCommodity(formData)).resolves.toEqual({
+      success: false,
+      error: 'Insert denied',
+    });
+
+    expect(storageBucket.upload).toHaveBeenCalledWith(
+      expect.stringMatching(/^user-id\/commodities\/commodity_\d+_\d+\.jpg$/),
+      expect.any(Blob),
+      { contentType: 'image/jpeg', upsert: false },
+    );
+    expect(storageBucket.remove).toHaveBeenCalledWith([
+      expect.stringMatching(/^user-id\/commodities\/commodity_\d+_\d+\.jpg$/),
+    ]);
   });
 });

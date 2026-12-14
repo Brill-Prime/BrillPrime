@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase as baseSupabase } from '../lib/supabase';
+import type { CommodityFormData } from '../utils/commodityUtils';
 
 const supabase = baseSupabase as SupabaseClient;
 
@@ -8,7 +9,6 @@ const COMMODITY_UUID_PATTERN =
 
 export const isValidCommodityId = (id: string): boolean =>
   COMMODITY_UUID_PATTERN.test(id);
-import type { CommodityFormData } from '../utils/commodityUtils';
 
 export interface Commodity {
   id: string;
@@ -48,6 +48,12 @@ class CommodityService {
    */
   async uploadImage(imageUri: string, commodityId: string): Promise<{ success: boolean; url?: string; error?: string }> {
     try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) return { success: false, error: sessionError.message };
+
+      const userId = sessionData.session?.user.id;
+      if (!userId) return { success: false, error: 'User not authenticated.' };
+
       // Convert image URI to blob for upload
       let blob: Blob;
       
@@ -64,14 +70,14 @@ class CommodityService {
       // Generate unique filename
       const timestamp = Date.now();
       const fileName = `${commodityId}_${timestamp}.jpg`;
-      const filePath = `commodities/${fileName}`;
+      const filePath = `${userId}/commodities/${fileName}`;
 
       // Upload to Supabase Storage
-      const { data, error } = await supabase.storage
+      const { error } = await supabase.storage
         .from(this.STORAGE_BUCKET)
         .upload(filePath, blob, {
           contentType: 'image/jpeg',
-          upsert: true,
+          upsert: false,
         });
 
       if (error) {
@@ -97,10 +103,15 @@ class CommodityService {
    */
   async deleteImage(imageUrl: string): Promise<boolean> {
     try {
-      // Extract file path from URL
-      const urlParts = imageUrl.split('/');
-      const fileName = urlParts[urlParts.length - 1];
-      const filePath = `commodities/${fileName}`;
+      const objectUrlPrefix = `/storage/v1/object/public/${this.STORAGE_BUCKET}/`;
+      const prefixIndex = imageUrl.indexOf(objectUrlPrefix);
+      if (prefixIndex < 0) {
+        throw new Error('Image URL does not belong to the product image bucket.');
+      }
+
+      const encodedPath = imageUrl.slice(prefixIndex + objectUrlPrefix.length).split('?')[0];
+      if (!encodedPath) throw new Error('Image URL does not include an object path.');
+      const filePath = decodeURIComponent(encodedPath);
 
       const { error } = await supabase.storage
         .from(this.STORAGE_BUCKET)
@@ -168,11 +179,13 @@ class CommodityService {
       // Upload image if provided
       if (formData.images.length > 0) {
         const uploadResult = await this.uploadImage(formData.images[0], commodityId);
-        if (uploadResult.success && uploadResult.url) {
-          imageUrl = uploadResult.url;
-        } else {
-          console.warn('Image upload failed, proceeding without image');
+        if (!uploadResult.success || !uploadResult.url) {
+          return {
+            success: false,
+            error: uploadResult.error || 'Product image upload failed.',
+          };
         }
+        imageUrl = uploadResult.url;
       }
 
       // Create commodity in database
@@ -194,6 +207,9 @@ class CommodityService {
 
       if (error) {
         console.error('Database insert error:', error);
+        if (imageUrl && !(await this.deleteImage(imageUrl))) {
+          console.warn('Unable to clean up uploaded product image after product creation failed.');
+        }
         return { success: false, error: error.message };
       }
 
