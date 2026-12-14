@@ -7,6 +7,69 @@ const supabase = baseSupabase as SupabaseClient;
 const COMMODITY_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type SupportedImageMimeType =
+  | 'image/jpeg'
+  | 'image/png'
+  | 'image/webp'
+  | 'image/heic'
+  | 'image/heif';
+
+const IMAGE_MIME_BY_EXTENSION: Record<string, SupportedImageMimeType> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
+
+const IMAGE_EXTENSION_BY_MIME: Record<SupportedImageMimeType, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+
+const SUPPORTED_IMAGE_MIME_TYPES = new Map<string, SupportedImageMimeType>([
+  ['image/jpeg', 'image/jpeg'],
+  ['image/jpg', 'image/jpeg'],
+  ['image/pjpeg', 'image/jpeg'],
+  ['image/png', 'image/png'],
+  ['image/x-png', 'image/png'],
+  ['image/webp', 'image/webp'],
+  ['image/heic', 'image/heic'],
+  ['image/heif', 'image/heif'],
+]);
+
+function resolveImageMimeType(
+  imageUri: string,
+  assetMimeType: string | undefined,
+  responseMimeType: string | null,
+  blobMimeType: string,
+): SupportedImageMimeType | null {
+  const dataUriMimeType = imageUri.match(/^data:([^;,]+)/i)?.[1];
+  const uriPath = imageUri.split(/[?#]/, 1)[0].toLowerCase();
+  const extension = uriPath.match(/\.([a-z0-9]+)$/)?.[1];
+  const extensionMimeType = extension ? IMAGE_MIME_BY_EXTENSION[extension] : undefined;
+
+  for (const candidate of [
+    assetMimeType,
+    dataUriMimeType,
+    responseMimeType,
+    extensionMimeType,
+    blobMimeType,
+  ]) {
+    if (!candidate) continue;
+    const mimeType = candidate.split(';', 1)[0].trim().toLowerCase();
+    const supportedMimeType = SUPPORTED_IMAGE_MIME_TYPES.get(mimeType);
+    if (supportedMimeType) return supportedMimeType;
+    if (mimeType.startsWith('image/')) return null;
+  }
+
+  return null;
+}
+
 export const isValidCommodityId = (id: string): boolean =>
   COMMODITY_UUID_PATTERN.test(id);
 
@@ -46,7 +109,11 @@ class CommodityService {
    * @param commodityId - Unique commodity identifier
    * @returns Public URL of uploaded image
    */
-  async uploadImage(imageUri: string, commodityId: string): Promise<{ success: boolean; url?: string; error?: string }> {
+  async uploadImage(
+    imageUri: string,
+    commodityId: string,
+    assetMimeType?: string,
+  ): Promise<{ success: boolean; url?: string; error?: string }> {
     try {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) return { success: false, error: sessionError.message };
@@ -54,29 +121,32 @@ class CommodityService {
       const userId = sessionData.session?.user.id;
       if (!userId) return { success: false, error: 'User not authenticated.' };
 
-      // Convert image URI to blob for upload
-      let blob: Blob;
-      
-      if (imageUri.startsWith('data:')) {
-        // Base64 data URL (from web)
-        const response = await fetch(imageUri);
-        blob = await response.blob();
-      } else {
-        // Regular file URI (from mobile)
-        const response = await fetch(imageUri);
-        blob = await response.blob();
+      const response = await fetch(imageUri);
+      const blob = await response.blob();
+      const contentType = resolveImageMimeType(
+        imageUri,
+        assetMimeType,
+        response.headers.get('content-type'),
+        blob.type,
+      );
+      if (!contentType) {
+        return {
+          success: false,
+          error: 'Unsupported image format. Select a JPEG, PNG, WebP, or HEIC image.',
+        };
       }
+      const normalizedBlob = new Blob([blob], { type: contentType });
 
       // Generate unique filename
       const timestamp = Date.now();
-      const fileName = `${commodityId}_${timestamp}.jpg`;
+      const fileName = `${commodityId}_${timestamp}.${IMAGE_EXTENSION_BY_MIME[contentType]}`;
       const filePath = `${userId}/commodities/${fileName}`;
 
       // Upload to Supabase Storage
       const { error } = await supabase.storage
         .from(this.STORAGE_BUCKET)
-        .upload(filePath, blob, {
-          contentType: 'image/jpeg',
+        .upload(filePath, normalizedBlob, {
+          contentType,
           upsert: false,
         });
 
@@ -178,7 +248,11 @@ class CommodityService {
 
       // Upload image if provided
       if (formData.images.length > 0) {
-        const uploadResult = await this.uploadImage(formData.images[0], commodityId);
+        const uploadResult = await this.uploadImage(
+          formData.images[0],
+          commodityId,
+          formData.imageMimeType,
+        );
         if (!uploadResult.success || !uploadResult.url) {
           return {
             success: false,
@@ -235,7 +309,11 @@ class CommodityService {
       // If new image provided, upload it first before deleting the old one
       if (formData.images.length > 0 && formData.images[0] !== oldImageUrl) {
         // Upload new image first
-        const uploadResult = await this.uploadImage(formData.images[0], commodityId);
+        const uploadResult = await this.uploadImage(
+          formData.images[0],
+          commodityId,
+          formData.imageMimeType,
+        );
         
         if (uploadResult.success && uploadResult.url) {
           newImageUrl = uploadResult.url;
