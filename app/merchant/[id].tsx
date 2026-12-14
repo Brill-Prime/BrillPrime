@@ -17,6 +17,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from '@expo/vector-icons';
 import { Svg, Path } from 'react-native-svg';
 import ErrorBoundary from '../../components/ErrorBoundary';
+import { reviewService, type Review, type ReviewSummary } from '../../services/reviewService';
 
 const { width } = Dimensions.get('window');
 
@@ -88,6 +89,9 @@ export default function MerchantDetailScreen() {
   const [merchant, setMerchant] = useState<any>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [showCommunicationModal, setShowCommunicationModal] = useState(false);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const merchantId = id; // Assign id to merchantId for clarity in the reviews button onPress
 
   useEffect(() => {
@@ -112,6 +116,29 @@ export default function MerchantDetailScreen() {
           ]);
         });
     });
+  }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    const target = { type: 'merchant' as const, id };
+    void Promise.all([
+      reviewService.getReviews(target, 3),
+      reviewService.getSummary(target),
+    ]).then(([reviewRows, summary]) => {
+      if (!active) return;
+      setReviews(reviewRows);
+      setReviewSummary(summary);
+      setReviewError(null);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      console.error('Error loading merchant review summary:', error);
+      setReviewError(error instanceof Error ? error.message : 'Reviews could not be loaded.');
+    });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   if (!merchant) {
@@ -298,7 +325,10 @@ export default function MerchantDetailScreen() {
             <View style={styles.starsContainer}>
               {renderStars(merchant.rating)}
             </View>
-            <Text style={styles.ratingText}>{merchant.rating}/5.0 ({merchant.reviewCount} reviews)</Text>
+            <Text style={styles.ratingText}>
+              {(reviewSummary?.averageRating ?? (Number(merchant.rating) || 0)).toFixed(1)}/5.0
+              {' '}({reviewSummary?.reviewCount ?? 0} reviews)
+            </Text>
           </View>
         </View>
 
@@ -376,17 +406,19 @@ export default function MerchantDetailScreen() {
         {/* Customer Reviews */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Customer Reviews</Text>
-          {merchant.reviews && merchant.reviews.length > 0 ? (
-            merchant.reviews.map((review: any, index: number) => (
-              <View key={index} style={styles.reviewRow}>
+          {reviewError ? (
+            <Text style={styles.reviewText}>{reviewError}</Text>
+          ) : reviews.length > 0 ? (
+            reviews.map((review) => (
+              <View key={review.id} style={styles.reviewRow}>
                 <View style={styles.reviewHeader}>
-                  <Text style={styles.reviewerName}>{review.name}</Text>
+                  <Text style={styles.reviewerName}>{review.reviewerFirstName}</Text>
                   <View style={styles.reviewStars}>
                     {renderStars(review.rating)}
                   </View>
                 </View>
                 <Text style={styles.reviewText}>{review.comment}</Text>
-                <Text style={styles.reviewDate}>{review.date}</Text>
+                <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
               </View>
             ))
           ) : (
@@ -396,15 +428,15 @@ export default function MerchantDetailScreen() {
               <Text style={styles.noReviewsSubtext}>Be the first to leave a review!</Text>
             </View>
           )}
-          {merchant.reviews && merchant.reviews.length > 0 && (
-            <TouchableOpacity
-              style={styles.viewAllReviewsButton}
-              onPress={() => router.push(`/merchant/${merchantId}/reviews`)}
-            >
-              <Text style={styles.viewAllReviewsText}>View All {merchant.reviewCount || merchant.reviews.length} Reviews</Text>
-              <Ionicons name="chevron-forward" size={16} color="#4682B4" />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            style={styles.viewAllReviewsButton}
+            onPress={() => router.push(`/merchant/${merchantId}/reviews`)}
+          >
+            <Text style={styles.viewAllReviewsText}>
+              {reviewSummary?.reviewCount ? `View all ${reviewSummary.reviewCount} reviews` : 'Read or write a review'}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color="#4682B4" />
+          </TouchableOpacity>
         </View>
 
         {/* Spacer for bottom actions */}
