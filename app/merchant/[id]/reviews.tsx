@@ -20,13 +20,17 @@ interface NewReview {
   comment: string;
 }
 
+const REVIEW_PAGE_SIZE = 20;
+
 export default function MerchantReviewsScreen() {
   const router = useRouter();
   const { id: merchantIdParam } = useLocalSearchParams();
   const merchantId = Array.isArray(merchantIdParam) ? merchantIdParam[0] : merchantIdParam ?? '';
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [averageRating, setAverageRating] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
   const [myReview, setMyReview] = useState<{ rating: number; comment: string } | null>(null);
@@ -40,7 +44,7 @@ export default function MerchantReviewsScreen() {
     try {
       const target = { type: 'merchant' as const, id: merchantId };
       const [reviewRows, summary, ownReview] = await Promise.all([
-        reviewService.getReviews(target),
+        reviewService.getReviews(target, REVIEW_PAGE_SIZE, 0),
         reviewService.getSummary(target),
         reviewService.getMyReview(target),
       ]);
@@ -49,6 +53,7 @@ export default function MerchantReviewsScreen() {
       setReviewCount(summary.reviewCount);
       setMyReview(ownReview);
       setLoadError(null);
+      setLoadMoreError(null);
     } catch (error) {
       console.error('Error loading reviews:', error);
       setLoadError(error instanceof Error ? error.message : 'Reviews could not be loaded.');
@@ -56,6 +61,32 @@ export default function MerchantReviewsScreen() {
       setLoading(false);
     }
   }, [merchantId]);
+
+  const loadMoreReviews = async () => {
+    if (!merchantId || loadingMore || reviews.length >= reviewCount) return;
+
+    try {
+      setLoadingMore(true);
+      setLoadMoreError(null);
+      const nextPage = await reviewService.getReviews(
+        { type: 'merchant', id: merchantId },
+        REVIEW_PAGE_SIZE,
+        reviews.length,
+      );
+      setReviews((currentReviews) => {
+        const existingIds = new Set(currentReviews.map((review) => review.id));
+        return [
+          ...currentReviews,
+          ...nextPage.filter((review) => !existingIds.has(review.id)),
+        ];
+      });
+    } catch (error) {
+      console.error('Error loading more reviews:', error);
+      setLoadMoreError(error instanceof Error ? error.message : 'More reviews could not be loaded.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (!merchantId) return;
@@ -182,6 +213,23 @@ export default function MerchantReviewsScreen() {
               </View>
             ))
           )}
+          {loadMoreError ? <Text style={styles.loadMoreError}>{loadMoreError}</Text> : null}
+          {reviews.length < reviewCount ? (
+            <TouchableOpacity
+              style={styles.submitButton}
+              onPress={() => void loadMoreReviews()}
+              disabled={loadingMore}
+              accessibilityRole="button"
+            >
+              {loadingMore ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.submitButtonText}>
+                  {loadMoreError ? 'Retry' : 'Load more reviews'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          ) : null}
         </ScrollView>
       )}
 
@@ -339,6 +387,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#666',
     lineHeight: 20,
+  },
+  loadMoreError: {
+    fontSize: 14,
+    color: '#b00020',
+    textAlign: 'center',
+    marginBottom: 12,
   },
   emptyState: {
     alignItems: 'center',
