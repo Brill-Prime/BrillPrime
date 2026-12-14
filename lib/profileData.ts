@@ -152,10 +152,11 @@ export async function uploadCurrentAvatar(uri: string): Promise<string> {
     throw new Error('Choose an image smaller than 5 MB.');
   }
   const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
+  const normalizedBlob = new Blob([blob], { type: 'image/jpeg' });
   const { error } = await getClient()
     .storage
     .from('profile-avatars')
-    .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    .upload(path, normalizedBlob, { contentType: 'image/jpeg', upsert: false });
   if (error) throw error;
   return path;
 }
