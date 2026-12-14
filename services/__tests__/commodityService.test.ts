@@ -57,6 +57,7 @@ describe('commodity creation', () => {
     availableQuantity: '5',
     minOrderQuantity: '1',
     images: ['file:///rice.jpg'],
+    imageMimeType: 'image/jpeg',
     specifications: {},
     tags: [],
   };
@@ -102,6 +103,57 @@ describe('commodity creation', () => {
       error: 'Bucket not found',
     });
     expect(supabase?.from).not.toHaveBeenCalledWith('products');
+  });
+
+  it('normalizes a text/plain image blob using the picker MIME type', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(new Blob(['image'], { type: 'text/plain' }), {
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+
+    await expect(
+      commodityService.uploadImage('file:///rice.jpg', 'commodity-id', 'image/jpeg'),
+    ).resolves.toEqual({
+      success: true,
+      url: expect.stringContaining('/product-images/'),
+    });
+
+    expect(storageBucket.upload).toHaveBeenCalledWith(
+      expect.stringMatching(/^user-id\/commodities\/commodity-id_\d+\.jpg$/),
+      expect.objectContaining({ type: 'image/jpeg' }),
+      { contentType: 'image/jpeg', upsert: false },
+    );
+  });
+
+  it('rejects unsupported image MIME types before attempting storage upload', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(new Blob(['text'], { type: 'text/plain' }), {
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+
+    await expect(
+      commodityService.uploadImage('file:///document.txt', 'commodity-id', 'text/plain'),
+    ).resolves.toEqual({
+      success: false,
+      error: 'Unsupported image format. Select a JPEG, PNG, WebP, or HEIC image.',
+    });
+    expect(storageBucket.upload).not.toHaveBeenCalled();
+  });
+
+  it('explains merchant eligibility when Storage RLS rejects an image upload', async () => {
+    storageBucket.upload.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'new row violates row-level security policy' },
+    });
+
+    await expect(
+      commodityService.uploadImage('file:///rice.jpg', 'commodity-id', 'image/jpeg'),
+    ).resolves.toEqual({
+      success: false,
+      error: 'Storage denied this image upload. The signed-in account must have an active merchant profile and approved verification. If it is already approved, sign out and back in to refresh the session.',
+    });
   });
 
   it('removes an uploaded image when product insertion fails', async () => {

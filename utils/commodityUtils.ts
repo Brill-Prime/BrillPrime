@@ -7,6 +7,7 @@ export interface CommodityFormData {
   availableQuantity: string;
   minOrderQuantity: string;
   images: string[];
+  imageMimeType?: string;
   specifications: Record<string, string>;
   tags: string[];
 }

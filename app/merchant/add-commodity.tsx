@@ -61,6 +61,14 @@ interface Styles {
   headerTitle: TextStyle;
   content: ViewStyle;
   formContainer: ViewStyle;
+  formIntro: ViewStyle;
+  formIntroTitle: TextStyle;
+  formIntroText: TextStyle;
+  sectionCard: ViewStyle;
+  sectionTitle: TextStyle;
+  fieldLabel: TextStyle;
+  requiredMark: TextStyle;
+  fieldHint: TextStyle;
   categoriesContainer: ViewStyle;
   categoryButton: ViewStyle;
   selectedCategoryButton: ViewStyle;
@@ -75,6 +83,10 @@ interface Styles {
   inputContainer: ViewStyle;
   textInput: TextStyle;
   textAreaInput: TextStyle;
+  pickerValue: TextStyle;
+  currencyInput: ViewStyle;
+  currencySymbol: TextStyle;
+  currencyTextInput: TextStyle;
   inputError: TextStyle;
   errorText: TextStyle;
   charCount: TextStyle;
@@ -128,12 +140,60 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingTop: 20,
+    paddingHorizontal: 16,
   },
   formContainer: {
     paddingBottom: 40,
   },
+  formIntro: {
+    marginBottom: 16,
+  },
+  formIntroTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1F2937',
+    fontFamily: 'Montserrat-Medium',
+  },
+  formIntroText: {
+    marginTop: 4,
+    fontSize: 13,
+    color: '#64748B',
+    fontFamily: 'Montserrat-Regular',
+  },
+  sectionCard: {
+    padding: 16,
+    marginBottom: 16,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+  },
+  sectionTitle: {
+    marginBottom: 14,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1F2937',
+    fontFamily: 'Montserrat-Medium',
+  },
+  fieldLabel: {
+    marginBottom: 7,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+    fontFamily: 'Montserrat-Medium',
+  },
+  requiredMark: {
+    color: '#B42318',
+  },
+  fieldHint: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#64748B',
+    fontFamily: 'Montserrat-Regular',
+  },
   categoriesContainer: {
-    marginBottom: 30,
+    marginBottom: 0,
   },
   categoryButton: {
     paddingHorizontal: 15,
@@ -158,13 +218,13 @@ const styles = StyleSheet.create({
   },
   imagePickerContainer: {
     width: 250,
-    height: 250,
-    borderRadius: 15,
+    height: 210,
+    borderRadius: 12,
     borderWidth: 2,
     borderColor: '#4682B4',
     borderStyle: 'dashed',
     alignSelf: 'center',
-    marginBottom: 30,
+    marginBottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
@@ -202,39 +262,76 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 40,
-    borderColor: 'gray',
+    height: 48,
+    borderColor: '#CBD5E1',
     borderWidth: 1,
-    paddingHorizontal: 10,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#fff',
   },
   inputContainer: {
-    marginBottom: 20,
+    marginBottom: 16,
   },
   textInput: {
-    height: 40,
-    borderColor: 'gray',
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    height: 48,
+    borderColor: '#CBD5E1',
+    borderWidth: 1.25,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     fontSize: 16,
     fontFamily: 'Montserrat-Regular',
+    color: '#111827',
+    backgroundColor: '#fff',
   },
   textAreaInput: {
-    height: 100,
+    height: 112,
     textAlignVertical: 'top',
   },
+  pickerValue: {
+    flex: 1,
+    fontSize: 15,
+    color: '#111827',
+    fontFamily: 'Montserrat-Regular',
+  },
+  currencyInput: {
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderColor: '#CBD5E1',
+    borderWidth: 1.25,
+    borderRadius: 8,
+    paddingLeft: 12,
+    backgroundColor: '#fff',
+  },
+  currencySymbol: {
+    marginRight: 8,
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  currencyTextInput: {
+    flex: 1,
+    height: '100%',
+    paddingHorizontal: 8,
+    fontSize: 16,
+    color: '#111827',
+    fontFamily: 'Montserrat-Regular',
+  },
   inputError: {
-    borderColor: 'red',
+    borderColor: '#B42318',
   },
   errorText: {
     fontSize: 12,
-    color: 'red',
-    marginBottom: 10,
+    color: '#B42318',
+    marginTop: 6,
+    marginBottom: 4,
   },
   charCount: {
     fontSize: 12,
-    color: '#999',
+    color: '#64748B',
     textAlign: 'right',
+    marginTop: 5,
   },
   saveButton: {
     backgroundColor: '#4682B4',
@@ -355,7 +452,11 @@ export default function AddCommodityScreen() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        setFormData({ ...formData, images: [result.assets[0].uri] });
+        setFormData({
+          ...formData,
+          images: [result.assets[0].uri],
+          imageMimeType: result.assets[0].mimeType ?? undefined,
+        });
       }
     } catch (error) {
       console.error('Error selecting image:', error);
@@ -383,7 +484,11 @@ export default function AddCommodityScreen() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        setFormData({ ...formData, images: [result.assets[0].uri] });
+        setFormData({
+          ...formData,
+          images: [result.assets[0].uri],
+          imageMimeType: result.assets[0].mimeType ?? undefined,
+        });
       }
     } catch (error) {
       console.error('Error taking photo:', error);
@@ -408,7 +513,11 @@ export default function AddCommodityScreen() {
     const reader = new FileReader();
     reader.onloadend = () => {
       if (typeof reader.result === 'string') {
-        setFormData({ ...formData, images: [reader.result] });
+        setFormData({
+          ...formData,
+          images: [reader.result],
+          imageMimeType: file.type || undefined,
+        });
       }
     };
     reader.readAsDataURL(file);
@@ -516,7 +625,7 @@ export default function AddCommodityScreen() {
             id="commodity-image-upload"
             ref={imageInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
             style={webOnlyStyles.hiddenFileInput}
             onChange={handleWebImageChange}
             aria-label="Select an image for the commodity"
@@ -538,162 +647,202 @@ export default function AddCommodityScreen() {
 
       <ScrollView style={styles.content}>
         <View style={styles.formContainer}>
-          <View style={styles.categoriesContainer}>
-            <ScrollView horizontal>
-              {COMMODITY_CATEGORIES.map((category) => (
-                <TouchableOpacity
-                  key={category.value}
-                  style={[
-                    styles.categoryButton,
-                    formData.category === category.value && styles.selectedCategoryButton,
-                  ]}
-                  onPress={() => setFormData({ ...formData, category: category.value })}
-                >
-                  <Text
+          <View style={styles.formIntro}>
+            <Text style={styles.formIntroTitle}>Product details</Text>
+            <Text style={styles.formIntroText}>
+              Enter the information customers will see in your catalog.
+            </Text>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Category</Text>
+            <View style={styles.categoriesContainer}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {COMMODITY_CATEGORIES.map((category) => (
+                  <TouchableOpacity
+                    key={category.value}
                     style={[
-                      styles.categoryButtonText,
-                      formData.category === category.value && styles.selectedCategoryButtonText,
+                      styles.categoryButton,
+                      formData.category === category.value && styles.selectedCategoryButton,
                     ]}
+                    onPress={() => setFormData({ ...formData, category: category.value })}
                   >
-                    {category.label}
+                    <Text
+                      style={[
+                        styles.categoryButtonText,
+                        formData.category === category.value && styles.selectedCategoryButtonText,
+                      ]}
+                    >
+                      {category.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Product image</Text>
+            <Text style={styles.fieldHint}>Optional. Use a clear photo of the product.</Text>
+            <TouchableOpacity style={styles.imagePickerContainer} onPress={showImageOptions}>
+              {mainImage ? (
+                <Image
+                  source={{ uri: mainImage }}
+                  style={styles.selectedImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.imagePickerPlaceholder}>
+                  <Ionicons name="camera" size={40} color="#4682B4" />
+                  <Text style={styles.imagePickerText}>Add Image</Text>
+                  <Text style={styles.imagePickerSubtext}>
+                    {Platform.OS === 'web' ? 'Tap to select image' : 'Tap to select from gallery or take photo'}
                   </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-
-          <TouchableOpacity style={styles.imagePickerContainer} onPress={showImageOptions}>
-            {mainImage ? (
-              <Image 
-                source={{ uri: mainImage }}
-                style={styles.selectedImage}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={styles.imagePickerPlaceholder}>
-                <Ionicons name="camera" size={40} color="#4682B4" />
-                <Text style={styles.imagePickerText}>Add Image</Text>
-                <Text style={styles.imagePickerSubtext}>
-                  {Platform.OS === 'web' ? 'Tap to select image' : 'Tap to select from gallery or take photo'}
-                </Text>
-              </View>
-            )}
-            {mainImage && (
-              <View style={styles.imageEditOverlay}>
-                <Ionicons name="camera" size={20} color="white" />
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={[
-                styles.textInput, 
-                errors.name ? styles.inputError : null
-              ]}
-              placeholder="Name of Item *"
-              value={formData.name}
-              onChangeText={(text) => {
-                setFormData({ ...formData, name: text });
-                setErrors({ ...errors, name: '' });
-              }}
-              placeholderTextColor="#B7B7B7"
-              maxLength={50}
-            />
-            {errors.name && <Text style={styles.errorText}>{errors.name}</Text>}
-          </View>
-
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={[
-                styles.textInput, 
-                styles.textAreaInput, 
-                errors.description ? styles.inputError : null
-              ]}
-              placeholder="Description *"
-              value={formData.description}
-              onChangeText={(text) => {
-                setFormData({ ...formData, description: text });
-                setErrors({ ...errors, description: '' });
-              }}
-              placeholderTextColor="#B7B7B7"
-              multiline
-              numberOfLines={3}
-              maxLength={200}
-            />
-            {errors.description && <Text style={styles.errorText}>{errors.description}</Text>}
-            <Text style={styles.charCount}>{formData.description.length}/200</Text>
-          </View>
-
-          <View style={styles.inputContainer}>
-            <TouchableOpacity
-              style={styles.pickerButton}
-              onPress={() => {
-                Alert.alert(
-                  'Select Unit',
-                  'Choose the basic unit for this item',
-                  COMMODITY_UNITS.map(unit => ({
-                    text: unit.label,
-                    onPress: () => setFormData({ ...formData, unit: unit.value })
-                  }))
-                );
-              }}
-            >
-              <Text style={[styles.textInput, { color: '#131313' }]}>
-                {COMMODITY_UNITS.find(u => u.value === formData.unit)?.label || formData.unit}
-              </Text>
-              <Ionicons name="chevron-down" size={20} color="#4682B4" />
+                </View>
+              )}
+              {mainImage && (
+                <View style={styles.imageEditOverlay}>
+                  <Ionicons name="camera" size={20} color="white" />
+                </View>
+              )}
             </TouchableOpacity>
           </View>
 
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={[
-                styles.textInput, 
-                errors.price ? styles.inputError : null
-              ]}
-              placeholder="Price per Item (₦) *"
-              value={formData.price}
-              onChangeText={(text) => {
-                const numericValue = text.replace(/[^0-9.]/g, '');
-                setFormData({ ...formData, price: numericValue });
-                setErrors({ ...errors, price: '' });
-              }}
-              placeholderTextColor="#B7B7B7"
-              keyboardType="numeric"
-            />
-            {errors.price && <Text style={styles.errorText}>{errors.price}</Text>}
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Basic information</Text>
+            <View style={styles.inputContainer}>
+              <Text style={styles.fieldLabel}>
+                Product name <Text style={styles.requiredMark}>*</Text>
+              </Text>
+              <TextInput
+                style={[
+                  styles.textInput,
+                  errors.name ? styles.inputError : null,
+                ]}
+                placeholder="e.g. Long-grain rice"
+                accessibilityLabel="Product name"
+                value={formData.name}
+                onChangeText={(text) => {
+                  setFormData({ ...formData, name: text });
+                  setErrors({ ...errors, name: '' });
+                }}
+                placeholderTextColor="#94A3B8"
+                maxLength={50}
+              />
+              {errors.name && <Text style={styles.errorText}>{errors.name}</Text>}
+            </View>
+
+            <View style={styles.inputContainer}>
+              <Text style={styles.fieldLabel}>Description</Text>
+              <TextInput
+                style={[
+                  styles.textInput,
+                  styles.textAreaInput,
+                  errors.description ? styles.inputError : null,
+                ]}
+                placeholder="Describe the product, quality, or key details"
+                accessibilityLabel="Product description"
+                value={formData.description}
+                onChangeText={(text) => {
+                  setFormData({ ...formData, description: text });
+                  setErrors({ ...errors, description: '' });
+                }}
+                placeholderTextColor="#94A3B8"
+                multiline
+                numberOfLines={3}
+                maxLength={200}
+              />
+              {errors.description && <Text style={styles.errorText}>{errors.description}</Text>}
+              <Text style={styles.charCount}>{formData.description.length}/200</Text>
+            </View>
+
+            <View style={styles.inputContainer}>
+              <Text style={styles.fieldLabel}>Unit used for quantity</Text>
+              <TouchableOpacity
+                style={styles.pickerButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Unit: ${COMMODITY_UNITS.find(u => u.value === formData.unit)?.label || formData.unit}`}
+                onPress={() => {
+                  Alert.alert(
+                    'Select Unit',
+                    'Choose the basic unit for this item',
+                    COMMODITY_UNITS.map(unit => ({
+                      text: unit.label,
+                      onPress: () => setFormData({ ...formData, unit: unit.value }),
+                    }))
+                  );
+                }}
+              >
+                <Text style={styles.pickerValue}>
+                  {COMMODITY_UNITS.find(u => u.value === formData.unit)?.label || formData.unit}
+                </Text>
+                <Ionicons name="chevron-down" size={20} color="#4682B4" />
+              </TouchableOpacity>
+              <Text style={styles.fieldHint}>This unit applies to the available and minimum quantities.</Text>
+            </View>
           </View>
 
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={styles.textInput}
-              placeholder="Available Quantity *"
-              value={formData.availableQuantity}
-              onChangeText={(text) => {
-                const numericValue = text.replace(/[^0-9]/g, '');
-                setFormData({ ...formData, availableQuantity: numericValue });
-              }}
-              placeholderTextColor="#B7B7B7"
-              keyboardType="numeric"
-            />
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Price and quantities</Text>
+            <View style={styles.inputContainer}>
+              <Text style={styles.fieldLabel}>
+                Price per {formData.unit} <Text style={styles.requiredMark}>*</Text>
+              </Text>
+              <View style={[styles.currencyInput, errors.price ? styles.inputError : null]}>
+                <Text style={styles.currencySymbol}>₦</Text>
+                <TextInput
+                  style={styles.currencyTextInput}
+                  placeholder="e.g. 1,500"
+                  accessibilityLabel={`Price per ${formData.unit} in naira`}
+                  value={formData.price}
+                  onChangeText={(text) => {
+                    const numericValue = text.replace(/[^0-9.]/g, '');
+                    setFormData({ ...formData, price: numericValue });
+                    setErrors({ ...errors, price: '' });
+                  }}
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="numeric"
+                />
+              </View>
+              {errors.price && <Text style={styles.errorText}>{errors.price}</Text>}
+            </View>
+
+            <View style={styles.inputContainer}>
+              <Text style={styles.fieldLabel}>Available quantity ({formData.unit})</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="e.g. 25"
+                accessibilityLabel={`Available quantity in ${formData.unit}`}
+                value={formData.availableQuantity}
+                onChangeText={(text) => {
+                  const numericValue = text.replace(/[^0-9]/g, '');
+                  setFormData({ ...formData, availableQuantity: numericValue });
+                }}
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+              />
+              <Text style={styles.fieldHint}>How many units are currently in stock?</Text>
+            </View>
+
+            <View style={[styles.inputContainer, { marginBottom: 0 }]}>
+              <Text style={styles.fieldLabel}>Minimum order quantity ({formData.unit})</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="e.g. 1"
+                accessibilityLabel={`Minimum order quantity in ${formData.unit}`}
+                value={formData.minOrderQuantity}
+                onChangeText={(text) => {
+                  const numericValue = text.replace(/[^0-9]/g, '');
+                  setFormData({ ...formData, minOrderQuantity: numericValue });
+                }}
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+              />
+              <Text style={styles.fieldHint}>Smallest quantity a customer can order.</Text>
+            </View>
           </View>
 
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={styles.textInput}
-              placeholder="Minimum Order Quantity *"
-              value={formData.minOrderQuantity}
-              onChangeText={(text) => {
-                const numericValue = text.replace(/[^0-9]/g, '');
-                setFormData({ ...formData, minOrderQuantity: numericValue });
-              }}
-              placeholderTextColor="#B7B7B7"
-              keyboardType="numeric"
-            />
-          </View>
-
-          <TouchableOpacity 
+          <TouchableOpacity
             style={[
               styles.saveButton, 
               loading ? styles.saveButtonDisabled : null
