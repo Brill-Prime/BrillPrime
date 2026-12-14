@@ -70,6 +70,14 @@ function resolveImageMimeType(
   return null;
 }
 
+function getStorageUploadErrorMessage(message: string): string {
+  if (message.toLowerCase().includes('row-level security policy')) {
+    return 'Storage denied this image upload. The signed-in account must have an active merchant profile and approved verification. If it is already approved, sign out and back in to refresh the session.';
+  }
+
+  return message;
+}
+
 export const isValidCommodityId = (id: string): boolean =>
   COMMODITY_UUID_PATTERN.test(id);
 
@@ -152,7 +160,7 @@ class CommodityService {
 
       if (error) {
         console.error('Storage upload error:', error);
-        return { success: false, error: error.message };
+        return { success: false, error: getStorageUploadErrorMessage(error.message) };
       }
 
       // Get public URL

@@ -142,6 +142,20 @@ describe('commodity creation', () => {
     expect(storageBucket.upload).not.toHaveBeenCalled();
   });
 
+  it('explains merchant eligibility when Storage RLS rejects an image upload', async () => {
+    storageBucket.upload.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'new row violates row-level security policy' },
+    });
+
+    await expect(
+      commodityService.uploadImage('file:///rice.jpg', 'commodity-id', 'image/jpeg'),
+    ).resolves.toEqual({
+      success: false,
+      error: 'Storage denied this image upload. The signed-in account must have an active merchant profile and approved verification. If it is already approved, sign out and back in to refresh the session.',
+    });
+  });
+
   it('removes an uploaded image when product insertion fails', async () => {
     await expect(commodityService.createCommodity(formData)).resolves.toEqual({
       success: false,
